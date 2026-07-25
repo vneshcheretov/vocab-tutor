@@ -26,7 +26,7 @@ class Config:
     openai_model_check: str
     db_path: str
     default_language: str
-    daily_new_limit: int
+    daily_session_limit: int
     reminder_time: str  # "HH:MM"
     timezone: str
 
@@ -40,7 +40,7 @@ class Config:
             openai_model_check=_get("OPENAI_MODEL_CHECK", "gpt-4o-mini"),
             db_path=_get("DB_PATH", "vocab.db"),
             default_language=_get("DEFAULT_LANGUAGE", "es"),
-            daily_new_limit=int(_get("DAILY_NEW_LIMIT", "15")),
+            daily_session_limit=int(_get("DAILY_SESSION_LIMIT", "25")),
             reminder_time=_get("REMINDER_TIME", "09:00"),
             timezone=_get("TIMEZONE", "Europe/Madrid"),
         )

@@ -12,10 +12,16 @@ Python + aiogram · OpenAI API (structured outputs) · py-fsrs · APScheduler ·
 - 🧭 **Онбординг**: выбор изучаемого языка, основного (родного) языка, времени
   напоминаний; в конце — похвала с оригинальным комплиментом от LLM.
 - 📥 **Импорт пачкой**: .txt файлом или текстом; гибкий формат, авто-группировка.
-- 📚 **Группы**: слова кластеризуются по темам (вручную или LLM); учить можно
-  группу или вперемешку.
-- 🔁 **FSRS** + приоритет проблемных слов; персональные напоминания.
-- 🛟 **Fallback**: если LLM недоступен — простые карточки с самооценкой.
+- 📚 **Группы**: слова кластеризуются по темам (вручную или LLM). `/groups` —
+  тренировка выбранной группы; это **бонус, который НЕ влияет** на план и напоминания.
+- 🗓️ **Нормированный дневной план**: `/review` выдаёт не больше `DAILY_SESSION_LIMIT`
+  слов в день (по умолчанию 25), сколько бы слов ни было добавлено.
+- 🔁 **Разнообразие + работа над ошибками**: упражнения чередуются (контекстный
+  пропуск / перевод); неверные слова переспрашиваются в той же сессии, пока урок
+  не закроется без ошибок. FSRS-оценка пишется один раз за сессию (по первой попытке).
+- 📊 **Статистика**: прогресс по языкам, разбивка по группам с %, прогноз повторений.
+- 🛟 **Fallback**: если LLM недоступен — перевод-упражнения строятся без него,
+  а в крайнем случае показывается карточка с кнопками самооценки.
 
 ## Структура
 ```
@@ -40,28 +46,30 @@ deploy/            systemd unit + timer
 tests/             тесты ядра (без LLM)
 ```
 
-## Локальный запуск
+## Запуск
+Проект работает в подготовленном окружении (conda-env `vocab`, все зависимости
+из `requirements.txt` уже установлены) — отдельный `.venv` не используется.
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
 cp .env.example .env        # вписать TELEGRAM_BOT_TOKEN, BOT_PASSWORD, OPENAI_API_KEY
-PYTHONPATH=src python -m vocab_bot
+./run.sh                    # запуск через окружение vocab
 ```
+`run.sh` берёт python из `VOCAB_PYTHON` (по умолчанию локальный путь к env `vocab`).
 
 ## Тесты
 ```bash
-pip install pytest
-PYTHONPATH=src pytest -q      # ядро: БД, FSRS, группы, парсер импорта (без OpenAI)
+PYTHONPATH=src <vocab-python> -m pytest -q
 ```
+Покрыто ядро: БД, FSRS, группы, статистика, парсер импорта, логика сессии,
+translate-упражнения — без обращений к OpenAI.
 
 ## Команды бота
 - `/start` — вход (пароль) и первичная настройка
 - `/add [es|en] слово - перевод` — добавить слово (многострочно = пачка)
 - `/import` — как загрузить слова пачкой (формат ниже)
-- `/review [es|en]` — начать повторение
-- `/groups` — учить/повторять по темам или вперемешку
+- `/review [es|en]` — ежедневный план (нормированный, влияет на расписание)
+- `/groups` — тренировка выбранной группы (бонус, не влияет на план)
 - `/mode` — направление проверки по языкам (узнавание/воспроизводство/погружение)
-- `/stats` — прогресс
+- `/stats` — прогресс, группы, прогноз повторений
 - `/help`
 
 ## Формат импорта
@@ -81,7 +89,8 @@ hermano	брат
 ```bash
 ssh cherry
 sudo mkdir -p /opt/vocab_bot && cd /opt/vocab_bot   # скопировать проект (rsync/scp)
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# подготовить окружение vocab (conda/venv) и поставить requirements, затем указать
+# путь к его python в Environment=VOCAB_PYTHON внутри vocab-bot.service
 cp .env.example .env && nano .env                    # токены + BOT_PASSWORD
 sudo cp deploy/vocab-bot.service /etc/systemd/system/
 sudo cp deploy/vocab-backup.service deploy/vocab-backup.timer /etc/systemd/system/
@@ -99,5 +108,5 @@ sudo systemctl enable --now vocab-backup.timer
 | `OPENAI_API_KEY` | ключ OpenAI |
 | `OPENAI_MODEL_GENERATE` / `OPENAI_MODEL_CHECK` | модели (по умолчанию `gpt-4o-mini`) |
 | `DEFAULT_LANGUAGE` | язык слова при `/add`/импорте без явного указания |
-| `DAILY_NEW_LIMIT` | лимит новых карточек в день |
+| `DAILY_SESSION_LIMIT` | сколько слов в день выдаёт `/review` (нормирует нагрузку) |
 | `REMINDER_TIME` / `TIMEZONE` | дефолты напоминаний (переопределяются в онбординге) |

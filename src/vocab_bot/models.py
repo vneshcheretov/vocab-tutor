@@ -26,6 +26,9 @@ DEFAULT_DIRECTION = "recognition"
 # Оценки FSRS
 GRADES = ("again", "hard", "good", "easy")
 
+# Типы упражнений (для разнообразия в сессии).
+EXERCISE_TYPES = ("fill_blank", "translate")
+
 
 @dataclass
 class Word:
@@ -54,7 +57,7 @@ class Settings:
     default_language: str = "es"     # какой язык учим по умолчанию (для /add без префикса)
     es_direction: str = "recognition"
     en_direction: str = "recognition"
-    daily_new_limit: int = 15
+    daily_session_limit: int = 25
     reminder_time: str = "09:00"
     timezone: str = "Europe/Madrid"
     authenticated: bool = False
@@ -86,6 +89,23 @@ class Stats:
     total: int
     learned: int  # interval_days > 21
     due_today: int
+
+
+@dataclass
+class GroupStat:
+    group: str
+    count: int
+    learned: int  # слов с interval_days > 21
+
+    @property
+    def percent(self) -> int:
+        return round(100 * self.learned / self.count) if self.count else 0
+
+
+@dataclass
+class ForecastBucket:
+    label: str  # "сегодня", "завтра", "3 дня", "неделя", "позже"
+    count: int
 
 
 @dataclass

@@ -82,10 +82,28 @@ class OpenAIProvider:
         except (APIError, json.JSONDecodeError, KeyError, IndexError) as e:
             raise LLMError(f"{schema['name']} failed: {e}") from e
 
+    def _translate_exercise(self, word: Word, direction: str, base_language: str) -> Exercise:
+        """Упражнение-перевод строится детерминированно, без вызова LLM."""
+        lang = LANG_NAMES.get(word.language, word.language)
+        native = LANG_NAMES.get(base_language, base_language)
+        if direction == "production":
+            prompt, expected = f"Как будет на {lang}: «{word.translation}»?", word.term
+        elif direction == "immersion":
+            prompt, expected = (
+                f"Объясни своими словами или подбери синоним на {lang}: «{word.term}»",
+                word.term,
+            )
+        else:  # recognition
+            prompt, expected = f"Переведи на {native}: «{word.term}»", word.translation
+        return Exercise(word_id=word.id, exercise_type="translate",
+                        prompt=prompt, expected=expected, meta={"direction": direction})
+
     async def generate_exercise(
         self, word: Word, direction: str, base_language: str,
         exercise_type: str = "fill_blank",
     ) -> Exercise:
+        if exercise_type == "translate":
+            return self._translate_exercise(word, direction, base_language)
         lang = LANG_NAMES.get(word.language, word.language)
         native = LANG_NAMES.get(base_language, base_language)
         system = (

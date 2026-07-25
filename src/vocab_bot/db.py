@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS settings (
     default_language TEXT NOT NULL DEFAULT 'es',   -- какой язык учим по умолчанию
     es_direction     TEXT NOT NULL DEFAULT 'recognition',
     en_direction     TEXT NOT NULL DEFAULT 'recognition',
-    daily_new_limit  INTEGER NOT NULL DEFAULT 15,
+    daily_session_limit INTEGER NOT NULL DEFAULT 25,
     reminder_time    TEXT NOT NULL DEFAULT '09:00',
     timezone         TEXT NOT NULL DEFAULT 'Europe/Madrid',
     authenticated    INTEGER NOT NULL DEFAULT 0,   -- ввёл правильный пароль
@@ -63,6 +63,7 @@ _MIGRATIONS = [
     ("settings", "en_direction", "TEXT NOT NULL DEFAULT 'recognition'"),
     ("settings", "authenticated", "INTEGER NOT NULL DEFAULT 0"),
     ("settings", "onboarded", "INTEGER NOT NULL DEFAULT 0"),
+    ("settings", "daily_session_limit", "INTEGER NOT NULL DEFAULT 25"),
 ]
 
 

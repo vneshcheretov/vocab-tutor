@@ -56,7 +56,7 @@ def setup_scheduler(
             if last_sent.get(user_id) == local.date():
                 continue
 
-            words = store.get_due_words(user_id, daily_new_limit=s.daily_new_limit)
+            words = store.get_due_words(user_id, session_limit=s.daily_session_limit)
             if not words:
                 continue
             last_sent[user_id] = local.date()

@@ -1,0 +1,10 @@
+[Unit]
+Description=Vocab bot DB backup
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/vocab_bot/.env
+Environment=DB_PATH=/opt/vocab_bot/vocab.db
+Environment=BACKUP_DIR=/opt/vocab_bot/backups
+Environment=KEEP=14
+ExecStart=/opt/vocab_bot/scripts/backup.sh

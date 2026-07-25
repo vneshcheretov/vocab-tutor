@@ -1,0 +1,22 @@
+[Unit]
+Description=Vocab bot (Telegram SRS, EN+ES)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vocab_bot
+EnvironmentFile=/opt/vocab_bot/.env
+ExecStart=/opt/vocab_bot/.venv/bin/python -m vocab_bot
+Restart=on-failure
+RestartSec=5
+# Бот лежит в /opt/vocab_bot/src, добавляем в PYTHONPATH
+Environment=PYTHONPATH=/opt/vocab_bot/src
+# Умеренная изоляция
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vocab_bot
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

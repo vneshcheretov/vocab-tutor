@@ -1,0 +1,148 @@
+"""Онбординг на /start: пароль-гейт и опрос новичка (FSM).
+
+Шаги: пароль → какой язык учить → основной (родной) язык → время напоминаний →
+похвала + оригинальный комплимент от LLM.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+
+from aiogram import F, Router
+from aiogram.filters import Command, StateFilter
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+
+from ..backend import Store
+from ..config import Config
+from ..llm.base import LLMError, LLMProvider
+
+log = logging.getLogger(__name__)
+
+_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+_LEARN_KB = InlineKeyboardMarkup(inline_keyboard=[[
+    InlineKeyboardButton(text="🇪🇸 Español", callback_data="ob_learn:es"),
+    InlineKeyboardButton(text="🇬🇧 English", callback_data="ob_learn:en"),
+    InlineKeyboardButton(text="Оба", callback_data="ob_learn:both"),
+]])
+
+_BASE_KB = InlineKeyboardMarkup(inline_keyboard=[[
+    InlineKeyboardButton(text="🇷🇺 Русский", callback_data="ob_base:ru"),
+    InlineKeyboardButton(text="🇬🇧 English", callback_data="ob_base:en"),
+    InlineKeyboardButton(text="🇪🇸 Español", callback_data="ob_base:es"),
+]])
+
+_REMIND_KB = InlineKeyboardMarkup(inline_keyboard=[[
+    InlineKeyboardButton(text="09:00", callback_data="ob_rem:09:00"),
+    InlineKeyboardButton(text="13:00", callback_data="ob_rem:13:00"),
+    InlineKeyboardButton(text="19:00", callback_data="ob_rem:19:00"),
+    InlineKeyboardButton(text="21:00", callback_data="ob_rem:21:00"),
+]])
+
+
+class Onboarding(StatesGroup):
+    password = State()
+    learn_lang = State()
+    base_lang = State()
+    reminder = State()
+
+
+def build_onboarding_router(
+    store: Store, provider: LLMProvider, config: Config
+) -> Router:
+    router = Router()
+
+    async def _finish(message: Message, state: FSMContext) -> None:
+        settings = store.update_settings(message.chat.id, onboarded=True)
+        learn = {"es": "испанский", "en": "английский"}.get(
+            settings.default_language, "оба языка"
+        )
+        try:
+            compliment = await provider.generate_compliment(
+                f"Пользователь настроил бота и готов учить {learn}. "
+                "Похвали за решимость начать.",
+                settings.base_language,
+            )
+        except LLMError as e:
+            log.warning("Комплимент не сгенерирован: %s", e)
+            compliment = "У тебя отличный старт — будущее «я» скажет спасибо. 🌱"
+        await state.clear()
+        await message.answer(
+            "🎉 Всё готово! Добавляй слова через <b>/add</b> или пришли файл/пачку.\n\n"
+            f"{compliment}\n\nСправка — /help"
+        )
+
+    @router.message(Command("start"))
+    async def cmd_start(message: Message, state: FSMContext) -> None:
+        settings = store.get_settings(message.from_user.id)
+        if not settings.authenticated:
+            await state.set_state(Onboarding.password)
+            await message.answer("🔒 Введи пароль для доступа к боту:")
+            return
+        if not settings.onboarded:
+            await state.set_state(Onboarding.learn_lang)
+            await message.answer("Какой язык хочешь учить?", reply_markup=_LEARN_KB)
+            return
+        await message.answer("С возвращением! Справка — /help")
+
+    @router.message(StateFilter(Onboarding.password), F.text)
+    async def on_password(message: Message, state: FSMContext) -> None:
+        if message.text.strip() != config.bot_password:
+            await message.answer("Неверный пароль. Попробуй ещё раз:")
+            return
+        store.update_settings(message.from_user.id, authenticated=True)
+        await state.set_state(Onboarding.learn_lang)
+        await message.answer("✅ Доступ открыт!\n\nКакой язык хочешь учить?",
+                             reply_markup=_LEARN_KB)
+
+    @router.callback_query(StateFilter(Onboarding.learn_lang),
+                           F.data.startswith("ob_learn:"))
+    async def on_learn(cb: CallbackQuery, state: FSMContext) -> None:
+        choice = cb.data.split(":")[1]
+        default_language = "es" if choice in ("es", "both") else "en"
+        store.update_settings(cb.from_user.id, default_language=default_language)
+        await cb.answer()
+        await state.set_state(Onboarding.base_lang)
+        await cb.message.edit_text("Какой у тебя основной (родной) язык?",
+                                   reply_markup=_BASE_KB)
+
+    @router.callback_query(StateFilter(Onboarding.base_lang),
+                           F.data.startswith("ob_base:"))
+    async def on_base(cb: CallbackQuery, state: FSMContext) -> None:
+        base = cb.data.split(":")[1]
+        store.update_settings(cb.from_user.id, base_language=base)
+        await cb.answer()
+        await state.set_state(Onboarding.reminder)
+        await cb.message.edit_text(
+            "Во сколько напоминать о повторении?\n"
+            "Выбери или пришли своё время в формате ЧЧ:ММ.",
+            reply_markup=_REMIND_KB,
+        )
+
+    @router.callback_query(StateFilter(Onboarding.reminder),
+                           F.data.startswith("ob_rem:"))
+    async def on_reminder_btn(cb: CallbackQuery, state: FSMContext) -> None:
+        time_str = cb.data.split(":", 1)[1]
+        store.update_settings(cb.from_user.id, reminder_time=time_str)
+        await cb.answer(f"Напоминание в {time_str}")
+        await cb.message.edit_reply_markup(reply_markup=None)
+        await _finish(cb.message, state)
+
+    @router.message(StateFilter(Onboarding.reminder), F.text)
+    async def on_reminder_text(message: Message, state: FSMContext) -> None:
+        text = message.text.strip()
+        if not _TIME_RE.match(text):
+            await message.answer("Формат времени — ЧЧ:ММ, например 08:30.")
+            return
+        store.update_settings(message.from_user.id, reminder_time=text)
+        await _finish(message, state)
+
+    return router

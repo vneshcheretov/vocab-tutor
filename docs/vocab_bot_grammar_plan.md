@@ -37,7 +37,7 @@ Grammar is a branch **parallel** to vocabulary: separate tables, so as not to to
 
 ### Catalogue (in code)
 
-`src/vocab_bot/grammar_catalog.py` — a static registry of topics, modeled on `locales.py`:
+`src/vocab_tutor/grammar_catalog.py` — a static registry of topics, modeled on `locales.py`:
 
 ```python
 # language → list of topics; the key is stable and doesn't change (progress lives by it).

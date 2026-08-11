@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import auth  # noqa: E402
+from vocab_tutor import auth  # noqa: E402
 
 
 def test_roundtrip():

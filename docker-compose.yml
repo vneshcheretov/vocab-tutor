@@ -11,7 +11,7 @@ services:
   # A second entry point from the same image — the HTTP API over the same core/DB.
   api:
     build: .
-    command: uvicorn vocab_bot.api:create_default_app --factory --host 0.0.0.0 --port 8000
+    command: uvicorn vocab_tutor.api:create_default_app --factory --host 0.0.0.0 --port 8000
     env_file: .env
     environment:
       DB_PATH: /data/vocab.db

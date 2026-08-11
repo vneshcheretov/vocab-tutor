@@ -1,4 +1,4 @@
-"""Entry point: `python -m vocab_bot`."""
+"""Entry point: `python -m vocab_tutor`."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
-log = logging.getLogger("vocab_bot")
+log = logging.getLogger("vocab_tutor")
 
 
 async def main() -> None:

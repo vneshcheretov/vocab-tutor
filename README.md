@@ -27,7 +27,7 @@ The scheduling source of truth is one FSRS card **per (word, skill)** in `fsrs_c
 Ports-and-adapters: a framework-agnostic core with thin Telegram and HTTP adapters.
 
 ```
-src/vocab_bot/
+src/vocab_tutor/
   config.py          config from .env
   models.py          domain models, skill ladder, language registry
   db.py              SQLite schema + soft migrations (WAL)
@@ -43,7 +43,7 @@ src/vocab_bot/
   llm/               LLMProvider protocol + OpenAIProvider (structured outputs)
   bot/               aiogram adapter: onboarding, handlers, session, intent
   api.py             FastAPI app (second entry point over the same core)
-  __main__.py        Telegram entry point (python -m vocab_bot)
+  __main__.py        Telegram entry point (python -m vocab_tutor)
 scripts/backup.sh    SQLite backup (VACUUM INTO) with rotation
 deploy/              systemd unit + timer templates
 docs/                design docs (learning & grammar plans)
@@ -72,14 +72,14 @@ cp .env.example .env
 pip install -e .                 # bot only
 pip install -e ".[api]"          # + HTTP API (FastAPI, Redis)
 pip install -e ".[dev]"          # + tests & lint (pytest, ruff, httpx)
-python -m vocab_bot              # run the Telegram bot
+python -m vocab_tutor            # run the Telegram bot
 # HTTP API only:
-uvicorn vocab_bot.api:create_default_app --factory --port 8000
+uvicorn vocab_tutor.api:create_default_app --factory --port 8000
 ```
 
 ## HTTP API
 
-The same core is exposed over HTTP (see `src/vocab_bot/api.py`). Auth is a shared password (the bot's `BOT_PASSWORD`) exchanged for a signed bearer token — good enough for a personal deployment, **not** multi-tenant auth.
+The same core is exposed over HTTP (see `src/vocab_tutor/api.py`). Auth is a shared password (the bot's `BOT_PASSWORD`) exchanged for a signed bearer token — good enough for a personal deployment, **not** multi-tenant auth.
 
 ```bash
 # 1) get a token

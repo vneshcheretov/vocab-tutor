@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import importer  # noqa: E402
+from vocab_tutor import importer  # noqa: E402
 
 
 def test_various_separators():

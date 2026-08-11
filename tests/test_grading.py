@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot.bot.session import derive_grade, latency_grade  # noqa: E402
+from vocab_tutor.bot.session import derive_grade, latency_grade  # noqa: E402
 
 _HIST = deque([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])  # p33=4, p66=7
 

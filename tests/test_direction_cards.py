@@ -11,8 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import db, srs  # noqa: E402
-from vocab_bot.backend import Store  # noqa: E402
+from vocab_tutor import db, srs  # noqa: E402
+from vocab_tutor.backend import Store  # noqa: E402
 
 
 @pytest.fixture()
@@ -62,7 +62,7 @@ def test_graduation_opens_next_skill_seeded(store: Store):
     assert _grade_until_open(store, w.id, "production"), "production didn't open"
     rec = _card(store, w.id, "recognition")
     prod = _card(store, w.id, "production")
-    from vocab_bot.models import SEED_FACTOR
+    from vocab_tutor.models import SEED_FACTOR
     assert prod["reps"] == 0                          # the new skill isn't tested yet
     assert 0 < prod["stability"] < rec["stability"]   # the seed is smaller than the source
     # seed = recognition stability at the moment of opening * SEED_FACTOR

@@ -1,6 +1,6 @@
 """HTTP API (FastAPI) — a second entry point over the same core as Telegram.
 
-Run:  uvicorn vocab_bot.api:create_default_app --factory
+Run:  uvicorn vocab_tutor.api:create_default_app --factory
 
 Demonstrates "one core, several frontends": the adapter is thin, all logic lives in
 `Store`/`service`/`session_engine`/`llm`. The stateful review loop (`/session/*`) is

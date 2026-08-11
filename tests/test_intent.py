@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot.bot.intent import quick_intent  # noqa: E402
+from vocab_tutor.bot.intent import quick_intent  # noqa: E402
 
 EXPECTED = "azul"
 

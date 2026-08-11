@@ -10,9 +10,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import db  # noqa: E402
-from vocab_bot.backend import DuplicateWordError, Store  # noqa: E402
-from vocab_bot.models import ParsedWord  # noqa: E402
+from vocab_tutor import db  # noqa: E402
+from vocab_tutor.backend import DuplicateWordError, Store  # noqa: E402
+from vocab_tutor.models import ParsedWord  # noqa: E402
 
 
 @pytest.fixture()
@@ -225,7 +225,7 @@ def test_settings_defaults_and_direction(store: Store):
 
 
 def test_exercise_cache_persist_and_reuse(store: Store):
-    from vocab_bot.models import Exercise
+    from vocab_tutor.models import Exercise
     w = store.add_word(1, "es", "casa", "дом")
     ex = Exercise(word_id=w.id, exercise_type="fill_blank", prompt="Vivo en una ___.",
                   expected="casa", meta={"translation": "Я живу в ___.", "hint": "жильё"})
@@ -246,7 +246,7 @@ def test_exercise_cache_persist_and_reuse(store: Store):
 
 
 def test_exercise_cache_cascades_on_word_delete(store: Store):
-    from vocab_bot.models import Exercise
+    from vocab_tutor.models import Exercise
     w = store.add_word(1, "es", "casa", "дом")
     store.cache_exercise(w.id, Exercise(word_id=w.id, exercise_type="fill_blank",
                                         prompt="___", expected="casa", meta={}))

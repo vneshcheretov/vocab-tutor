@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import db  # noqa: E402
-from vocab_bot.api import create_app  # noqa: E402
-from vocab_bot.backend import Store  # noqa: E402
-from vocab_bot.models import CheckResult, Exercise  # noqa: E402
+from vocab_tutor import db  # noqa: E402
+from vocab_tutor.api import create_app  # noqa: E402
+from vocab_tutor.backend import Store  # noqa: E402
+from vocab_tutor.models import CheckResult, Exercise  # noqa: E402
 
 PASSWORD = "pw1234"
 

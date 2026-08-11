@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import db, service  # noqa: E402
-from vocab_bot.backend import Store  # noqa: E402
+from vocab_tutor import db, service  # noqa: E402
+from vocab_tutor.backend import Store  # noqa: E402
 
 
 class FakeProvider:

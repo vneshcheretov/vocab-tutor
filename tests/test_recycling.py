@@ -9,9 +9,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import db  # noqa: E402
-from vocab_bot.backend import Store  # noqa: E402
-from vocab_bot.bot.handlers import (  # noqa: E402
+from vocab_tutor import db  # noqa: E402
+from vocab_tutor.backend import Store  # noqa: E402
+from vocab_tutor.bot.handlers import (  # noqa: E402
     QUIZ_OPTIONS,
     _es_only,
     _exact_answer,

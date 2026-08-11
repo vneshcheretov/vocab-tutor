@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vocab-bot"
+name = "vocab-tutor"
 version = "0.2.0"
 description = "Telegram + HTTP spaced-repetition vocabulary tutor: FSRS scheduling + LLM exercises, 6 languages"
 readme = "README.md"
@@ -31,7 +31,7 @@ dependencies = [
 api = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "redis>=5"]
 # Dev: everything above + test/lint tooling (httpx powers FastAPI's TestClient).
 dev = [
-    "vocab-bot[api]",
+    "vocab-tutor[api]",
     "pytest>=8",
     "ruff>=0.6",
     "httpx>=0.27",

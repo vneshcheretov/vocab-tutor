@@ -8,9 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot.bot.handlers import QUIZ_OPTIONS, _quiz_options  # noqa: E402
-from vocab_bot.bot.session import QuizSession  # noqa: E402
-from vocab_bot.models import Word  # noqa: E402
+from vocab_tutor.bot.handlers import QUIZ_OPTIONS, _quiz_options  # noqa: E402
+from vocab_tutor.bot.session import QuizSession  # noqa: E402
+from vocab_tutor.models import Word  # noqa: E402
 
 
 def _word(wid: int, term: str) -> Word:

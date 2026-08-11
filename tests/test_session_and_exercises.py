@@ -8,13 +8,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot.bot.session import (  # noqa: E402
+from vocab_tutor.bot.session import (  # noqa: E402
     MAX_RETRIES,
     ReviewSession,
     exercise_type_for,
 )
-from vocab_bot.llm.openai_provider import OpenAIProvider  # noqa: E402
-from vocab_bot.models import Word  # noqa: E402
+from vocab_tutor.llm.openai_provider import OpenAIProvider  # noqa: E402
+from vocab_tutor.models import Word  # noqa: E402
 
 
 def _word(wid: int) -> Word:

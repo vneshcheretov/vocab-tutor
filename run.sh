@@ -11,4 +11,4 @@ if [[ -z "$PY" || ! -x "$PY" ]]; then
   exit 1
 fi
 
-exec env PYTHONPATH=src "$PY" -m vocab_bot
+exec env PYTHONPATH=src "$PY" -m vocab_tutor

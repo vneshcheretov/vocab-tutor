@@ -24,7 +24,7 @@ API authentication: `POST /auth/token` (body `{user_id, password}`, password =
 `BOT_PASSWORD`) → `access_token`; then the `Authorization: Bearer <token>` header.
 Tokens are signed with `AUTH_SECRET` (by default derived from `BOT_PASSWORD`).
 
-API only: `uvicorn vocab_bot.api:create_default_app --factory`.
+API only: `uvicorn vocab_tutor.api:create_default_app --factory`.
 
 ## Bare-metal VPS (example) — systemd + timers
 

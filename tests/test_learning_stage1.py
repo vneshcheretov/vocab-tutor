@@ -11,9 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot import db  # noqa: E402
-from vocab_bot.backend import Store  # noqa: E402
-from vocab_bot.bot.session import (  # noqa: E402
+from vocab_tutor import db  # noqa: E402
+from vocab_tutor.backend import Store  # noqa: E402
+from vocab_tutor.bot.session import (  # noqa: E402
     MAX_RETRIES,
     REVEAL_DEFAULT,
     REVEAL_MAX,
@@ -22,7 +22,7 @@ from vocab_bot.bot.session import (  # noqa: E402
     consolidation_ok,
     reveal_timeout,
 )
-from vocab_bot.models import Word  # noqa: E402
+from vocab_tutor.models import Word  # noqa: E402
 
 
 @pytest.fixture()

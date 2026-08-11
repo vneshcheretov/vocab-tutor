@@ -13,4 +13,4 @@ ENV DB_PATH=/data/vocab.db
 VOLUME ["/data"]
 
 # Credentials and settings are passed via the environment (docker compose env_file / -e).
-CMD ["python", "-m", "vocab_bot"]
+CMD ["python", "-m", "vocab_tutor"]

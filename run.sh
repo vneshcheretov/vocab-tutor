@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Run the bot in a pre-provisioned environment (conda env `vocab`).
-# The python path can be overridden via the VOCAB_PYTHON variable.
+# Run the bot with the project installed in the current environment.
+# Defaults to python3 on PATH; override with VOCAB_PYTHON to pick a specific env.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PY="${VOCAB_PYTHON:-/home/vadim/snap/miniconda3/envs/vocab/bin/python}"
-if [[ ! -x "$PY" ]]; then
-  echo "Environment python not found: $PY" >&2
-  echo "Set the path: VOCAB_PYTHON=/path/to/envs/vocab/bin/python ./run.sh" >&2
+PY="${VOCAB_PYTHON:-$(command -v python3 || true)}"
+if [[ -z "$PY" || ! -x "$PY" ]]; then
+  echo "Python not found${PY:+: $PY}" >&2
+  echo "Set the path: VOCAB_PYTHON=/path/to/python ./run.sh" >&2
   exit 1
 fi
 

@@ -34,6 +34,18 @@ def test_skips_bad_and_blank_lines():
     assert words[0].term == "agua"
 
 
+def test_first_line_group():
+    # первая строка без разделителя → тема на весь файл
+    assert importer.first_line_group("Профессии\nmédico - врач\nabogado - юрист") == "Профессии"
+    # первая строка уже пара → нет заголовка
+    assert importer.first_line_group("médico - врач\nabogado - юрист") is None
+    # '#'-заголовок обрабатывается parse(), не считается «голым» заголовком
+    assert importer.first_line_group("# Профессии\nmédico - врач") is None
+    # пустые строки в начале пропускаются
+    assert importer.first_line_group("\n\nЕда\npan - хлеб") == "Еда"
+    assert importer.first_line_group("") is None
+
+
 def test_detect_language_hint():
     assert importer.detect_language_hint("es Цвета") == ("es", "Цвета")
     assert importer.detect_language_hint("en") == ("en", None)

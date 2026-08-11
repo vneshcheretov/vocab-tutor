@@ -6,12 +6,35 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
+from zoneinfo import ZoneInfo
 
 from . import srs
-from .models import ForecastBucket, GroupStat, ParsedWord, Settings, Stats, Word
+from .models import (
+    SEED_FACTOR,
+    SKILL_GRADUATE_AT,
+    SKILL_RANK,
+    SKILLS,
+    Exercise,
+    ForecastBucket,
+    GroupStat,
+    ParsedWord,
+    Settings,
+    Stats,
+    TodayActivity,
+    Word,
+)
 
 LEARNED_INTERVAL_DAYS = 21.0
 UNGROUPED = "Без группы"
+EXERCISE_REUSE = 3  # сколько раз переиспользовать закэшированный cloze до регенерации
+
+
+class DuplicateWordError(ValueError):
+    """Word with the same term already exists for this user/language."""
+
+    def __init__(self, existing: Word):
+        super().__init__(f"Дубликат слова: {existing.term}")
+        self.existing = existing
 
 
 def _now() -> datetime:
@@ -47,6 +70,7 @@ def _row_to_word(row: sqlite3.Row) -> Word:
         reps=row["reps"],
         lapses=row["lapses"],
         fsrs_card=json.loads(row["fsrs_card"]),
+        emoji=row["emoji"],
     )
 
 
@@ -55,6 +79,23 @@ class Store:
         self.conn = conn
 
     # -- слова --------------------------------------------------------------
+
+    def find_word(self, user_id: int, language: str, term: str) -> Optional[Word]:
+        """Find an existing word by term for duplicate prevention."""
+        normalized = term.strip().casefold()
+        if not normalized:
+            return None
+        rows = self.conn.execute(
+            """
+            SELECT * FROM words
+            WHERE user_id = ? AND language = ?
+            """,
+            (user_id, language),
+        ).fetchall()
+        for row in rows:
+            if str(row["term"]).strip().casefold() == normalized:
+                return _row_to_word(row)
+        return None
 
     def add_word(
         self,
@@ -66,8 +107,12 @@ class Store:
         tags: Optional[str] = None,
         example: Optional[str] = None,
     ) -> Word:
+        existing = self.find_word(user_id, language, term)
+        if existing is not None:
+            raise DuplicateWordError(existing)
+
         now = _now()
-        due = now + timedelta(days=1)  # первое повторение — завтра
+        due = now  # доступно к изучению сразу в день добавления
         card = srs.new_card()
         cur = self.conn.execute(
             """
@@ -82,8 +127,11 @@ class Store:
                 _iso(now), _iso(due), json.dumps(card),
             ),
         )
+        word_id = cur.lastrowid
+        # M3: первый навык лестницы — карточка «узнавания», due сразу.
+        self._insert_card(word_id, "recognition", card, now, 0.0, 0.0, 0.0, 0, 0, now)
         self.conn.commit()
-        return self.get_word(cur.lastrowid)  # type: ignore[arg-type]
+        return self.get_word(word_id)  # type: ignore[arg-type]
 
     def add_many(
         self, user_id: int, language: str, items: Iterable[ParsedWord]
@@ -93,9 +141,12 @@ class Store:
         for it in items:
             if not it.term or not it.translation:
                 continue
-            created.append(
-                self.add_word(user_id, language, it.term, it.translation, group_name=it.group)
-            )
+            try:
+                created.append(
+                    self.add_word(user_id, language, it.term, it.translation, group_name=it.group)
+                )
+            except DuplicateWordError:
+                continue
         return created
 
     def get_word(self, word_id: int) -> Word:
@@ -114,6 +165,227 @@ class Store:
             (group_name.strip() if group_name else None, word_id),
         )
         self.conn.commit()
+
+    def set_emoji(self, word_id: int, emoji: Optional[str]) -> None:
+        self.conn.execute(
+            "UPDATE words SET emoji = ? WHERE id = ?",
+            ((emoji.strip() or None) if emoji else None, word_id),
+        )
+        self.conn.commit()
+
+    # -- карточки навыков (M3) ----------------------------------------------
+
+    def _card_row(self, word_id: int, direction: str) -> Optional[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM fsrs_cards WHERE word_id = ? AND direction = ?",
+            (word_id, direction),
+        ).fetchone()
+
+    def _insert_card(
+        self, word_id: int, direction: str, card_json: dict,
+        due: datetime, interval: float, stability: float, difficulty: float,
+        reps: int, lapses: int, opened: datetime,
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO fsrs_cards
+                (word_id, direction, card, due_at, interval_days, stability,
+                 difficulty, reps, lapses, opened_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (word_id, direction, json.dumps(card_json), _iso(due), interval,
+             stability, difficulty, reps, lapses, _iso(opened)),
+        )
+
+    def opened_skills(self, word_id: int) -> list[str]:
+        rows = self.conn.execute(
+            "SELECT direction FROM fsrs_cards WHERE word_id = ?", (word_id,)
+        ).fetchall()
+        return sorted((r["direction"] for r in rows),
+                      key=lambda d: SKILL_RANK.get(d, 0))
+
+    def top_skills(self, word_ids: Iterable[int]) -> dict[int, str]:
+        """Самый продвинутый открытый навык каждого слова (для тренировки/квиза)."""
+        ids = list(word_ids)
+        if not ids:
+            return {}
+        q = ",".join("?" * len(ids))
+        rows = self.conn.execute(
+            f"SELECT word_id, direction FROM fsrs_cards WHERE word_id IN ({q})", ids
+        ).fetchall()
+        top: dict[int, str] = {}
+        for r in rows:
+            wid, d = r["word_id"], r["direction"]
+            if wid not in top or SKILL_RANK.get(d, 0) > SKILL_RANK.get(top[wid], 0):
+                top[wid] = d
+        return top
+
+    def _maybe_open_next(
+        self, word_id: int, direction: str, stability: float, difficulty: float
+    ) -> None:
+        """Открыть следующий навык, если stability перевалила порог.
+
+        «Следующий» — ближайший по канонической лестнице навык из АКТИВНОГО набора
+        (`skills_for`: выбранные /techniques, иначе префикс до потолка /mode). Так
+        дорастание уважает выбор техник: невыбранные навыки не открываются, а
+        непрерывность не требуется (напр. узнавание → сразу погружение).
+        """
+        if stability < SKILL_GRADUATE_AT.get(direction, 1e12):
+            return
+        wr = self.conn.execute(
+            "SELECT user_id, language FROM words WHERE id = ?", (word_id,)
+        ).fetchone()
+        active = self.get_settings(wr["user_id"]).skills_for(wr["language"])
+        cur_rank = SKILL_RANK.get(direction, -1)
+        nxt = next((s for s in active if SKILL_RANK[s] > cur_rank), None)
+        if nxt is None or self._card_row(word_id, nxt) is not None:
+            return  # дальше расти некуда / уже открыт
+        seed = stability * SEED_FACTOR
+        card_json = srs.seed_card(seed, difficulty)
+        due = _parse_dt(card_json["due"])
+        interval = max(0.0, (due - _now()).total_seconds() / 86400.0)
+        self._insert_card(word_id, nxt, card_json, due, interval, seed,
+                          float(difficulty or 5.0), 0, 0, _now())
+
+    def _refresh_mirror(self, word_id: int) -> None:
+        """Свести карточки навыков в денормализованные поля `words` (для статистики)."""
+        rows = self.conn.execute(
+            "SELECT due_at, interval_days, stability, difficulty, reps, lapses "
+            "FROM fsrs_cards WHERE word_id = ?", (word_id,)
+        ).fetchall()
+        if not rows:
+            return
+        due = min(_parse_dt(r["due_at"]) for r in rows)
+        self.conn.execute(
+            """
+            UPDATE words SET due_at = ?, interval_days = ?, stability = ?,
+                             difficulty = ?, reps = ?, lapses = ?
+             WHERE id = ?
+            """,
+            (_iso(due),
+             max(r["interval_days"] for r in rows),
+             max(r["stability"] for r in rows),
+             max(r["difficulty"] for r in rows),
+             sum(r["reps"] for r in rows),
+             sum(r["lapses"] for r in rows),
+             word_id),
+        )
+
+    def get_due_plan(
+        self,
+        user_id: int,
+        language: Optional[str] = None,
+        session_limit: int = 25,
+        group_name: Optional[str] = None,
+    ) -> list[tuple[Word, str]]:
+        """Ежедневный план как список (слово, навык) — M3.
+
+        Приоритет — просроченные карточки навыков (проблемные первыми), затем
+        новые слова (карточка «узнавания», reps=0) добираются до лимита. На одно
+        слово в план попадает не более одного навыка (самый приоритетный).
+        """
+        now = _iso(_now())
+        conds = ["w.user_id = ?"]
+        params: list = [user_id]
+        if language:
+            conds.append("w.language = ?")
+            params.append(language)
+        if group_name:
+            conds.append("w.group_name = ?")
+            params.append(group_name)
+        where = " AND ".join(conds)
+
+        # reviews: всё, что уже тестировалось, ПЛЮС посеянные карточки новых
+        # навыков (reps=0, но не «узнавание» — это открытые, но ещё не проверенные
+        # навыки, а не новые слова).
+        reviews = self.conn.execute(
+            f"""
+            SELECT w.*, fc.direction AS _skill
+            FROM fsrs_cards fc JOIN words w ON w.id = fc.word_id
+            WHERE {where} AND fc.due_at <= ?
+                  AND (fc.reps > 0 OR fc.direction != 'recognition')
+            ORDER BY fc.lapses DESC, fc.due_at ASC
+            """,
+            params + [now],
+        ).fetchall()
+        # news: новые слова — карточка «узнавания», ещё не тестировалась (→ M2).
+        news = self.conn.execute(
+            f"""
+            SELECT w.*, fc.direction AS _skill
+            FROM fsrs_cards fc JOIN words w ON w.id = fc.word_id
+            WHERE {where} AND fc.reps = 0 AND fc.due_at <= ? AND fc.direction = 'recognition'
+            ORDER BY w.created_at ASC
+            """,
+            params + [now],
+        ).fetchall()
+
+        items: list[tuple[Word, str]] = []
+        seen: set[int] = set()
+        for r in list(reviews) + list(news):
+            if r["id"] in seen:
+                continue
+            seen.add(r["id"])
+            items.append((_row_to_word(r), r["_skill"]))
+            if len(items) >= session_limit:
+                break
+        return items
+
+    def new_words(
+        self, user_id: int, language: Optional[str] = None, limit: int = 25
+    ) -> list[Word]:
+        """Новые слова (карточка «узнавания», ещё не тестировалась), доступные сегодня.
+
+        Для режима полной лестницы (B): их прогоняем по всем навыкам за сессию.
+        """
+        now = _iso(_now())
+        conds = ["w.user_id = ?", "fc.direction = 'recognition'", "fc.reps = 0",
+                 "fc.due_at <= ?"]
+        params: list = [user_id, now]
+        if language:
+            conds.append("w.language = ?")
+            params.append(language)
+        rows = self.conn.execute(
+            f"""
+            SELECT w.* FROM fsrs_cards fc JOIN words w ON w.id = fc.word_id
+            WHERE {' AND '.join(conds)}
+            ORDER BY w.created_at ASC LIMIT ?
+            """,
+            params + [limit],
+        ).fetchall()
+        return [_row_to_word(r) for r in rows]
+
+    def due_reviews(
+        self, user_id: int, language: Optional[str] = None, limit: int = 25
+    ) -> list[tuple[Word, str]]:
+        """Просроченные повторения существующих слов (reps>0 или посеянные навыки),
+        по одному навыку на слово (самый приоритетный). Новые слова сюда НЕ входят.
+        """
+        now = _iso(_now())
+        conds = ["w.user_id = ?", "fc.due_at <= ?",
+                 "(fc.reps > 0 OR fc.direction != 'recognition')"]
+        params: list = [user_id, now]
+        if language:
+            conds.append("w.language = ?")
+            params.append(language)
+        rows = self.conn.execute(
+            f"""
+            SELECT w.*, fc.direction AS _skill
+            FROM fsrs_cards fc JOIN words w ON w.id = fc.word_id
+            WHERE {' AND '.join(conds)}
+            ORDER BY fc.lapses DESC, fc.due_at ASC
+            """,
+            params,
+        ).fetchall()
+        items: list[tuple[Word, str]] = []
+        seen: set[int] = set()
+        for r in rows:
+            if r["id"] in seen:
+                continue
+            seen.add(r["id"])
+            items.append((_row_to_word(r), r["_skill"]))
+            if len(items) >= limit:
+                break
+        return items
 
     def get_due_words(
         self,
@@ -164,21 +436,26 @@ class Store:
         return result
 
     def get_group_words(
-        self, user_id: int, group_name: Optional[str], limit: int = 30
+        self, user_id: int, group_name: Optional[str],
+        language: Optional[str] = None, limit: int = 30,
     ) -> list[Word]:
         """Слова группы для тренировки (любой срок), слабые (lapses) — первыми.
 
         Используется в режиме practice (/groups) — НЕ трогает расписание/план.
         group_name=None означает слова без группы.
         """
-        if group_name is None:
-            cond, params = "group_name IS NULL", [user_id]
-        else:
-            cond, params = "group_name = ?", [user_id, group_name]
+        conds = ["user_id = ?"]
+        params: list = [user_id]
+        conds.append("group_name IS NULL" if group_name is None else "group_name = ?")
+        if group_name is not None:
+            params.append(group_name)
+        if language:
+            conds.append("language = ?")
+            params.append(language)
         rows = self.conn.execute(
             f"""
             SELECT * FROM words
-            WHERE user_id = ? AND {cond}
+            WHERE {' AND '.join(conds)}
             ORDER BY lapses DESC, reps ASC, created_at ASC
             LIMIT ?
             """,
@@ -186,14 +463,21 @@ class Store:
         ).fetchall()
         return [_row_to_word(r) for r in rows]
 
-    def all_words(self, user_id: int, limit: int = 30) -> list[Word]:
+    def all_words(
+        self, user_id: int, language: Optional[str] = None, limit: int = 30
+    ) -> list[Word]:
         """Все слова пользователя для тренировки вперемешку (слабые — первыми)."""
+        conds = ["user_id = ?"]
+        params: list = [user_id]
+        if language:
+            conds.append("language = ?")
+            params.append(language)
         rows = self.conn.execute(
-            """
-            SELECT * FROM words WHERE user_id = ?
+            f"""
+            SELECT * FROM words WHERE {' AND '.join(conds)}
             ORDER BY lapses DESC, reps ASC, created_at ASC LIMIT ?
             """,
-            (user_id, limit),
+            params + [limit],
         ).fetchall()
         return [_row_to_word(r) for r in rows]
 
@@ -203,30 +487,201 @@ class Store:
         grade: str,
         exercise_type: str,
         response_text: Optional[str] = None,
+        *,
+        direction: str = "recognition",
     ) -> Word:
-        word = self.get_word(word_id)
-        outcome = srs.review(word.fsrs_card, grade)
-        reps = word.reps + 1
-        lapses = word.lapses + (1 if grade == "again" else 0)
+        """Прогнать оценку через FSRS-карточку конкретного навыка (M3).
+
+        Обновляет карточку навыка, при переходе порога stability открывает
+        следующий навык (посев prev*0.3) и освежает денормализованное зеркало
+        в `words` для статистики.
+        """
+        row = self._card_row(word_id, direction)
+        if row is None:  # карточка навыка ещё не открыта — создаём с нуля
+            self._insert_card(word_id, direction, srs.new_card(),
+                              _now(), 0.0, 0.0, 0.0, 0, 0, _now())
+            row = self._card_row(word_id, direction)
+
+        outcome = srs.review(json.loads(row["card"]), grade)
+        reps = row["reps"] + 1
+        lapses = row["lapses"] + (1 if grade == "again" else 0)
         self.conn.execute(
             """
-            UPDATE words
-               SET due_at = ?, interval_days = ?, stability = ?, difficulty = ?,
-                   reps = ?, lapses = ?, fsrs_card = ?
-             WHERE id = ?
+            UPDATE fsrs_cards
+               SET card = ?, due_at = ?, interval_days = ?, stability = ?,
+                   difficulty = ?, reps = ?, lapses = ?
+             WHERE word_id = ? AND direction = ?
             """,
-            (_iso(outcome.due_at), outcome.interval_days, outcome.stability,
-             outcome.difficulty, reps, lapses, json.dumps(outcome.card), word_id),
+            (json.dumps(outcome.card), _iso(outcome.due_at), outcome.interval_days,
+             outcome.stability, outcome.difficulty, reps, lapses, word_id, direction),
         )
         self.conn.execute(
             """
-            INSERT INTO review_log (word_id, reviewed_at, grade, response_text, exercise_type)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO review_log
+                (word_id, reviewed_at, grade, response_text, exercise_type, is_practice, direction)
+            VALUES (?, ?, ?, ?, ?, 0, ?)
+            """,
+            (word_id, _iso(_now()), srs.GRADE_CODE[grade], response_text,
+             exercise_type, direction),
+        )
+        self._maybe_open_next(word_id, direction, outcome.stability, outcome.difficulty)
+        self._refresh_mirror(word_id)
+        self.conn.commit()
+        return self.get_word(word_id)
+
+    def log_practice(
+        self, word_id: int, grade: str, exercise_type: str,
+        response_text: Optional[str] = None,
+    ) -> None:
+        """Записать попытку тренировки (не трогает FSRS/расписание слова)."""
+        self.conn.execute(
+            """
+            INSERT INTO review_log
+                (word_id, reviewed_at, grade, response_text, exercise_type, is_practice)
+            VALUES (?, ?, ?, ?, ?, 1)
             """,
             (word_id, _iso(_now()), srs.GRADE_CODE[grade], response_text, exercise_type),
         )
         self.conn.commit()
-        return self.get_word(word_id)
+
+    # -- знакомство (M2) и журнал ошибок (M6) -------------------------------
+
+    def mark_introduced(self, word_id: int) -> None:
+        """Отметить, что слово показано как «знакомство» (M2)."""
+        self.conn.execute(
+            "INSERT OR IGNORE INTO word_intro (word_id, introduced_at) VALUES (?, ?)",
+            (word_id, _iso(_now())),
+        )
+        self.conn.commit()
+
+    def was_introduced(self, word_id: int) -> bool:
+        """Показывалось ли слово как «знакомство» (тогда пора реально проверять)."""
+        return self.conn.execute(
+            "SELECT 1 FROM word_intro WHERE word_id = ?", (word_id,)
+        ).fetchone() is not None
+
+    def defer_word(self, word_id: int, days: float = 1.0) -> None:
+        """Отложить слово (M2: после знакомства реальная проверка — на след. день).
+
+        Меняем только `due_at` карточки «узнавания»; `reps` остаётся 0 (карточка
+        ещё «новая»), FSRS не трогаем. Зеркало в `words` освежаем.
+        """
+        due = _now() + timedelta(days=days)
+        self.conn.execute(
+            "UPDATE fsrs_cards SET due_at = ? WHERE word_id = ? AND direction = 'recognition'",
+            (_iso(due), word_id),
+        )
+        self._refresh_mirror(word_id)
+        self.conn.commit()
+
+    def log_wrong_answer(
+        self, word_id: int, user_answer: str, verdict: str,
+        latency_ms: Optional[int], exercise_type: str,
+    ) -> None:
+        """Записать неверный свободный ответ (M6)."""
+        self.conn.execute(
+            """
+            INSERT INTO wrong_answers
+                (word_id, answered_at, user_answer, verdict, latency_ms, exercise_type)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (word_id, _iso(_now()), user_answer, verdict, latency_ms, exercise_type),
+        )
+        self.conn.commit()
+
+    # -- персистентный кэш упражнений --------------------------------------
+
+    def cache_exercise(self, word_id: int, exercise: Exercise, kind: str = "cloze") -> None:
+        """Сохранить сгенерированное упражнение (переживает рестарт)."""
+        payload = json.dumps({
+            "exercise_type": exercise.exercise_type,
+            "prompt": exercise.prompt,
+            "expected": exercise.expected,
+            "meta": exercise.meta,
+        })
+        self.conn.execute(
+            """
+            INSERT INTO exercise_cache (word_id, kind, exercise, uses, created_at)
+            VALUES (?, ?, ?, 0, ?)
+            ON CONFLICT(word_id, kind)
+            DO UPDATE SET exercise = excluded.exercise, uses = 0, created_at = excluded.created_at
+            """,
+            (word_id, kind, payload, _iso(_now())),
+        )
+        self.conn.commit()
+
+    def take_cached_exercise(
+        self, word_id: int, kind: str = "cloze", reuse_limit: int = EXERCISE_REUSE
+    ) -> Optional[Exercise]:
+        """Достать закэшированное упражнение. Считает показы; после reuse_limit — удаляет
+        (чтобы в следующий раз сгенерировать свежее для разнообразия)."""
+        row = self.conn.execute(
+            "SELECT exercise, uses FROM exercise_cache WHERE word_id = ? AND kind = ?",
+            (word_id, kind),
+        ).fetchone()
+        if row is None:
+            return None
+        d = json.loads(row["exercise"])
+        ex = Exercise(
+            word_id=word_id, exercise_type=d["exercise_type"],
+            prompt=d["prompt"], expected=d["expected"], meta=d.get("meta") or {},
+        )
+        if row["uses"] + 1 >= reuse_limit:
+            self.conn.execute(
+                "DELETE FROM exercise_cache WHERE word_id = ? AND kind = ?", (word_id, kind))
+        else:
+            self.conn.execute(
+                "UPDATE exercise_cache SET uses = uses + 1 WHERE word_id = ? AND kind = ?",
+                (word_id, kind))
+        self.conn.commit()
+        return ex
+
+    def confusions(self, word_id: int, limit: int = 3) -> list[str]:
+        """Реальные неверные ответы ученика на это слово — дистракторы квиза (M7)."""
+        rows = self.conn.execute(
+            """
+            SELECT user_answer, MAX(answered_at) AS last
+            FROM wrong_answers
+            WHERE word_id = ? AND user_answer IS NOT NULL AND TRIM(user_answer) != ''
+            GROUP BY LOWER(TRIM(user_answer))
+            ORDER BY last DESC
+            LIMIT ?
+            """,
+            (word_id, limit),
+        ).fetchall()
+        return [r["user_answer"].strip() for r in rows]
+
+    def word_skills(self, word_id: int) -> dict[str, dict]:
+        """Карточки навыков слова (R4: профиль). direction → {stability, reps, due_at}."""
+        rows = self.conn.execute(
+            "SELECT direction, stability, reps, lapses, due_at FROM fsrs_cards WHERE word_id = ?",
+            (word_id,),
+        ).fetchall()
+        return {
+            r["direction"]: {
+                "stability": r["stability"], "reps": r["reps"],
+                "lapses": r["lapses"], "due_at": _parse_dt(r["due_at"]),
+            }
+            for r in rows
+        }
+
+    def recycling_words(
+        self, user_id: int, language: Optional[str] = None, limit: int = 10
+    ) -> list[Word]:
+        """Слова для генеративного текста (R1): сначала те, что в работе, по сроку."""
+        conds = ["user_id = ?"]
+        params: list = [user_id]
+        if language:
+            conds.append("language = ?")
+            params.append(language)
+        rows = self.conn.execute(
+            f"""
+            SELECT * FROM words WHERE {' AND '.join(conds)}
+            ORDER BY (reps > 0) DESC, due_at ASC LIMIT ?
+            """,
+            params + [limit],
+        ).fetchall()
+        return [_row_to_word(r) for r in rows]
 
     # -- группы -------------------------------------------------------------
 
@@ -250,6 +705,40 @@ class Store:
         ).fetchall()
         return [(r["g"], r["n"]) for r in rows]
 
+    def words_in_group(
+        self, user_id: int, group_name: Optional[str], language: Optional[str] = None
+    ) -> list[Word]:
+        """Все слова группы (для просмотра списком). group_name=None — без группы."""
+        conds = ["user_id = ?", "group_name IS NULL" if group_name is None else "group_name = ?"]
+        params: list = [user_id]
+        if group_name is not None:
+            params.append(group_name)
+        if language:
+            conds.append("language = ?")
+            params.append(language)
+        rows = self.conn.execute(
+            f"SELECT * FROM words WHERE {' AND '.join(conds)} ORDER BY created_at ASC",
+            params,
+        ).fetchall()
+        return [_row_to_word(r) for r in rows]
+
+    def delete_group(
+        self, user_id: int, group_name: Optional[str], language: Optional[str] = None
+    ) -> int:
+        """Удалить все слова группы (каскадно чистит карточки/логи). Возвращает кол-во."""
+        conds = ["user_id = ?", "group_name IS NULL" if group_name is None else "group_name = ?"]
+        params: list = [user_id]
+        if group_name is not None:
+            params.append(group_name)
+        if language:
+            conds.append("language = ?")
+            params.append(language)
+        cur = self.conn.execute(
+            f"DELETE FROM words WHERE {' AND '.join(conds)}", params
+        )
+        self.conn.commit()
+        return cur.rowcount
+
     def ungrouped_words(self, user_id: int, language: Optional[str] = None) -> list[Word]:
         clauses = ["user_id = ?", "group_name IS NULL"]
         params: list = [user_id]
@@ -268,20 +757,50 @@ class Store:
         now = _iso(_now())
         result: list[Stats] = []
         for lang in langs:
-            total = self.conn.execute(
-                "SELECT COUNT(*) FROM words WHERE user_id = ? AND language = ?",
-                (user_id, lang),
-            ).fetchone()[0]
-            learned = self.conn.execute(
-                "SELECT COUNT(*) FROM words WHERE user_id = ? AND language = ? AND interval_days > ?",
-                (user_id, lang, LEARNED_INTERVAL_DAYS),
-            ).fetchone()[0]
-            due = self.conn.execute(
-                "SELECT COUNT(*) FROM words WHERE user_id = ? AND language = ? AND due_at <= ?",
-                (user_id, lang, now),
-            ).fetchone()[0]
-            result.append(Stats(language=lang, total=total, learned=learned, due_today=due))
+            row = self.conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN reps = 0 THEN 1 ELSE 0 END) AS new_cnt,
+                    SUM(CASE WHEN reps > 0 AND interval_days <= ? THEN 1 ELSE 0 END) AS learning,
+                    SUM(CASE WHEN interval_days > ? THEN 1 ELSE 0 END) AS mastered,
+                    SUM(CASE WHEN due_at <= ? THEN 1 ELSE 0 END) AS due
+                FROM words WHERE user_id = ? AND language = ?
+                """,
+                (LEARNED_INTERVAL_DAYS, LEARNED_INTERVAL_DAYS, now, user_id, lang),
+            ).fetchone()
+            result.append(Stats(
+                language=lang, total=row["total"],
+                new=row["new_cnt"] or 0, learning=row["learning"] or 0,
+                mastered=row["mastered"] or 0, due_today=row["due"] or 0,
+            ))
         return result
+
+    def today_activity(self, user_id: int) -> TodayActivity:
+        """Активность за сегодня (по локальному дню пользователя)."""
+        try:
+            tz = ZoneInfo(self.get_settings(user_id).timezone)
+        except Exception:  # некорректная зона — падать не должны
+            tz = timezone.utc
+        day_start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        since = _iso(day_start)
+        row = self.conn.execute(
+            """
+            SELECT
+                SUM(CASE WHEN is_practice = 0 THEN 1 ELSE 0 END) AS reviewed,
+                SUM(CASE WHEN is_practice = 0 AND grade >= 2 THEN 1 ELSE 0 END) AS correct,
+                SUM(CASE WHEN is_practice = 1 THEN 1 ELSE 0 END) AS practiced
+            FROM review_log r
+            JOIN words w ON w.id = r.word_id
+            WHERE w.user_id = ? AND r.reviewed_at >= ?
+            """,
+            (user_id, since),
+        ).fetchone()
+        return TodayActivity(
+            reviewed=row["reviewed"] or 0,
+            correct=row["correct"] or 0,
+            practiced=row["practiced"] or 0,
+        )
 
     def group_stats(
         self, user_id: int, language: Optional[str] = None
@@ -316,20 +835,21 @@ class Store:
         ]
         lang_clause = "AND language = ?" if language else ""
 
-        def _count(lo_iso: str, hi_iso: str | None) -> int:
+        def _count(lo_iso: str | None, hi_iso: str | None) -> int:
+            # lo_iso=None → без нижней границы (первая корзина ловит просроченное/текущее).
             params = [user_id] + ([language] if language else [])
-            if hi_iso is None:
-                sql = (f"SELECT COUNT(*) FROM words WHERE user_id = ? {lang_clause} "
-                       "AND due_at > ?")
+            conds = [f"user_id = ? {lang_clause}"]
+            if lo_iso is not None:
+                conds.append("due_at > ?")
                 params.append(lo_iso)
-            else:
-                sql = (f"SELECT COUNT(*) FROM words WHERE user_id = ? {lang_clause} "
-                       "AND due_at > ? AND due_at <= ?")
-                params += [lo_iso, hi_iso]
+            if hi_iso is not None:
+                conds.append("due_at <= ?")
+                params.append(hi_iso)
+            sql = "SELECT COUNT(*) FROM words WHERE " + " AND ".join(conds)
             return self.conn.execute(sql, params).fetchone()[0]
 
         buckets: list[ForecastBucket] = []
-        prev_iso = _iso(now)
+        prev_iso: str | None = None  # «сегодня» включает просроченные/текущие слова
         for label, edge in edges:
             buckets.append(ForecastBucket(label=label, count=_count(prev_iso, _iso(edge))))
             prev_iso = _iso(edge)
@@ -338,21 +858,29 @@ class Store:
 
     # -- настройки / авторизация -------------------------------------------
 
+    def _lang_prefs(self, user_id: int) -> dict[str, dict[str, str]]:
+        rows = self.conn.execute(
+            "SELECT language, direction, level FROM language_prefs WHERE user_id = ?",
+            (user_id,),
+        ).fetchall()
+        return {r["language"]: {"direction": r["direction"], "level": r["level"]}
+                for r in rows}
+
     def get_settings(self, user_id: int) -> Settings:
         row = self.conn.execute(
             "SELECT * FROM settings WHERE user_id = ?", (user_id,)
         ).fetchone()
         if row is None:
-            s = Settings(user_id=user_id)
+            s = Settings(user_id=user_id, lang_prefs=self._lang_prefs(user_id))
             self.conn.execute(
                 """
                 INSERT INTO settings (user_id, base_language, default_language,
-                    es_direction, en_direction, daily_session_limit, reminder_time,
+                    daily_session_limit, answer_timeout, last_review, reminder_time,
                     timezone, authenticated, onboarded)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
                 """,
-                (user_id, s.base_language, s.default_language, s.es_direction,
-                 s.en_direction, s.daily_session_limit, s.reminder_time, s.timezone),
+                (user_id, s.base_language, s.default_language, s.daily_session_limit,
+                 s.answer_timeout, s.last_review, s.reminder_time, s.timezone),
             )
             self.conn.commit()
             return s
@@ -360,20 +888,22 @@ class Store:
             user_id=row["user_id"],
             base_language=row["base_language"],
             default_language=row["default_language"],
-            es_direction=row["es_direction"],
-            en_direction=row["en_direction"],
             daily_session_limit=row["daily_session_limit"],
+            answer_timeout=row["answer_timeout"],
+            last_review=row["last_review"],
             reminder_time=row["reminder_time"],
             timezone=row["timezone"],
             authenticated=bool(row["authenticated"]),
             onboarded=bool(row["onboarded"]),
+            lang_prefs=self._lang_prefs(user_id),
+            techniques=tuple(s for s in (row["techniques"] or "").split(",") if s),
         )
 
     def update_settings(self, user_id: int, **fields) -> Settings:
         self.get_settings(user_id)  # гарантируем строку
-        allowed = {"base_language", "default_language", "es_direction", "en_direction",
-                   "daily_session_limit", "reminder_time", "timezone", "authenticated",
-                   "onboarded"}
+        allowed = {"base_language", "default_language", "daily_session_limit",
+                   "answer_timeout", "last_review", "reminder_time", "timezone",
+                   "authenticated", "onboarded", "techniques"}
         sets = {k: (int(v) if k in ("authenticated", "onboarded") else v)
                 for k, v in fields.items() if k in allowed}
         if sets:
@@ -385,13 +915,41 @@ class Store:
             self.conn.commit()
         return self.get_settings(user_id)
 
-    def set_direction(self, user_id: int, language: str, direction: str) -> None:
-        self.get_settings(user_id)
-        column = "es_direction" if language == "es" else "en_direction"
+    def _local_today(self, user_id: int) -> str:
+        try:
+            tz = ZoneInfo(self.get_settings(user_id).timezone)
+        except Exception:
+            tz = timezone.utc
+        return datetime.now(tz).date().isoformat()
+
+    def mark_review_done(self, user_id: int) -> None:
+        """Отметить, что дневной /review завершён (по локальной дате пользователя)."""
+        self.update_settings(user_id, last_review=self._local_today(user_id))
+
+    def review_done_today(self, user_id: int) -> bool:
+        return self.get_settings(user_id).last_review == self._local_today(user_id)
+
+    def _set_lang_pref(self, user_id: int, language: str, field: str, value: str) -> None:
+        """Upsert одной пер-язык настройки (direction/level) в language_prefs."""
         self.conn.execute(
-            f"UPDATE settings SET {column} = ? WHERE user_id = ?", (direction, user_id)
+            f"""
+            INSERT INTO language_prefs (user_id, language, {field}) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, language) DO UPDATE SET {field} = excluded.{field}
+            """,
+            (user_id, language, value),
         )
         self.conn.commit()
+
+    def set_direction(self, user_id: int, language: str, direction: str) -> None:
+        self._set_lang_pref(user_id, language, "direction", direction)
+
+    def set_level(self, user_id: int, language: str, level: str) -> None:
+        self._set_lang_pref(user_id, language, "level", level)
+
+    def set_techniques(self, user_id: int, skills: list[str]) -> None:
+        """Выбор техник лестницы (в каноническом порядке SKILLS). Пусто = по /mode."""
+        ordered = [s for s in SKILLS if s in set(skills)]
+        self.update_settings(user_id, techniques=",".join(ordered))
 
     def is_authenticated(self, user_id: int) -> bool:
         return self.get_settings(user_id).authenticated

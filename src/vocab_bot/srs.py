@@ -8,10 +8,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fsrs import Card, Rating, Scheduler
+from fsrs import Card, Rating, Scheduler, State
 
 _scheduler = Scheduler()
 
@@ -38,6 +38,27 @@ class ReviewOutcome:
 def new_card() -> dict[str, Any]:
     """JSON новой карточки (due = сейчас)."""
     return Card().to_dict()
+
+
+def seed_card(
+    stability: float, difficulty: float | None = None, now: datetime | None = None
+) -> dict[str, Any]:
+    """Карточка нового навыка с посевом stability (M3: не с нуля, а prev*0.3).
+
+    Создаётся сразу в состоянии Review с заданной stability, чтобы первый же
+    успешный ответ давал длинный интервал, а не начинал learning-шаги заново.
+    Первый показ навыка планируется примерно через `stability` дней (интервал
+    при ~90% удержания ≈ stability), а не немедленно.
+    """
+    now = now or datetime.now(timezone.utc)
+    s = max(0.1, float(stability))
+    card = Card(
+        state=State.Review, step=None,
+        stability=s,
+        difficulty=float(difficulty) if difficulty else 5.0,
+        due=now + timedelta(days=s), last_review=now,
+    )
+    return card.to_dict()
 
 
 def _card_due(card: Card) -> datetime:

@@ -47,6 +47,23 @@ def parse(text: str) -> list[ParsedWord]:
     return result
 
 
+def first_line_group(text: str) -> str | None:
+    """Первая непустая строка без разделителя (и без '#') — тема на весь файл.
+
+    Позволяет вручную задать ОДНУ тему для всех слов вместо мелкой
+    LLM-кластеризации. Если первая строка — это уже пара «слово - перевод»
+    или '#'-заголовок, возвращаем None (обрабатывается как раньше).
+    """
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            return None
+        return line if _split_pair(line) is None else None
+    return None
+
+
 def detect_language_hint(caption: str | None) -> tuple[str | None, str | None]:
     """Из подписи к файлу вытаскивает язык и группу, если заданы.
 

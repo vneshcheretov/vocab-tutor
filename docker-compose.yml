@@ -1,0 +1,36 @@
+services:
+  bot:
+    build: .
+    env_file: .env          # TELEGRAM_BOT_TOKEN, BOT_PASSWORD, OPENAI_API_KEY, модели…
+    environment:
+      DB_PATH: /data/vocab.db
+    volumes:
+      - vocab-data:/data    # БД переживает пересоздание контейнера
+    restart: unless-stopped
+
+  # Вторая точка выхода из того же образа — HTTP-API поверх того же ядра/БД.
+  api:
+    build: .
+    command: uvicorn vocab_bot.api:create_default_app --factory --host 0.0.0.0 --port 8000
+    env_file: .env
+    environment:
+      DB_PATH: /data/vocab.db
+      REDIS_URL: redis://redis:6379/0   # учебные сессии переживают рестарт/масштабирование
+    volumes:
+      - vocab-data:/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # Хранилище состояния учебных сессий HTTP-API (см. session_store.py).
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - vocab-redis:/data
+
+volumes:
+  vocab-data:
+  vocab-redis:

@@ -8,7 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from vocab_bot.bot.session import MAX_RETRIES, ReviewSession  # noqa: E402
+from vocab_bot.bot.session import (  # noqa: E402
+    MAX_RETRIES,
+    ReviewSession,
+    exercise_type_for,
+)
 from vocab_bot.llm.openai_provider import OpenAIProvider  # noqa: E402
 from vocab_bot.models import Word  # noqa: E402
 
@@ -22,22 +26,23 @@ def _word(wid: int) -> Word:
 
 def test_requeue_until_limit():
     w = _word(1)
-    s = ReviewSession(1, [w])
+    s = ReviewSession(1, [(w, "recognition")])
     assert s.next_word() is w
-    # можно вернуть слово в очередь не больше MAX_RETRIES раз
+    # можно вернуть текущий (слово, навык) в очередь не больше MAX_RETRIES раз
     for _ in range(MAX_RETRIES):
-        assert s.requeue(w) is True
-    assert s.requeue(w) is False  # лимит исчерпан
+        assert s.requeue() is True
+    assert s.requeue() is False  # лимит исчерпан
     assert len(s.queue) == MAX_RETRIES
 
 
-def test_attempt_index_alternates_types():
-    w = _word(1)
-    s = ReviewSession(1, [w])
-    idxs = [s.next_attempt_index(w) for _ in range(4)]
-    assert idxs == [0, 1, 2, 3]
-    types = ["fill_blank" if i % 2 == 0 else "translate" for i in idxs]
-    assert types == ["fill_blank", "translate", "fill_blank", "translate"]
+def test_exercise_type_follows_direction():
+    # recognition/production ведут переводом (режим виден с первой карточки)
+    assert exercise_type_for("recognition", 0) == "translate"
+    assert exercise_type_for("recognition", 1) == "fill_blank"
+    assert exercise_type_for("production", 0) == "translate"
+    # immersion ведёт контекстным пропуском
+    assert exercise_type_for("immersion", 0) == "fill_blank"
+    assert exercise_type_for("immersion", 1) == "translate"
 
 
 def test_translate_exercise_directions():
@@ -49,3 +54,11 @@ def test_translate_exercise_directions():
     assert prod.expected == "azul" and "синий" in prod.prompt
     imm = p._translate_exercise(w, "immersion", "ru")
     assert imm.expected == "azul" and imm.exercise_type == "translate"
+
+
+def test_hint_masks_target_word():
+    p = OpenAIProvider(api_key="sk-test", model_generate="m", model_check="m")
+    w = _word(1)
+    hint = p._hint("azul es un color (синий цвет)", w, "azul")
+    assert "azul" not in hint.lower()
+    assert "___" in hint

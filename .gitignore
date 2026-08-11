@@ -15,7 +15,6 @@ build/
 *.egg-info/
 dist/
 deploy.sh
-# OS / editor / tooling noise
 .DS_Store
 Thumbs.db
 .idea/

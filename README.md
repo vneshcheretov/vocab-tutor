@@ -1,4 +1,4 @@
-# Vocab Bot — a spaced-repetition vocabulary tutor for Telegram
+# Vocab Tutor — a spaced-repetition vocabulary tutor for Telegram
 
 A personal Telegram bot for learning vocabulary with **FSRS** spaced repetition and **LLM-generated** exercises. It goes beyond flashcards: a per-word *skill ladder* (recognition → production → context → immersion → sentence translation), fresh LLM sentences every time, forgiving native-style answer checking, and a
 frontend-agnostic core that also powers an **HTTP API** next to the Telegram bot.

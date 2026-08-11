@@ -63,7 +63,7 @@ def _word_dto(w: Word) -> dict:
 def create_app(store: Store, provider: LLMProvider, *,
                auth_secret: str = "dev-secret", token_ttl: int = 30 * 24 * 3600,
                password: str = "", session_store=None) -> FastAPI:
-    app = FastAPI(title="Vocab Bot API", version="0.2.0")
+    app = FastAPI(title="Vocab Tutor API", version="0.2.0")
     sessions = session_store if session_store is not None else create_session_store()
     engine = SessionEngine(store, provider, sessions)
     bearer = HTTPBearer(auto_error=True)

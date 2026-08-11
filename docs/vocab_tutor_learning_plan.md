@@ -1,4 +1,4 @@
-# vocab_bot — learning-side roadmap
+# vocab_tutor — learning-side roadmap
 
 > Plan version: combines a review of the current code (`develop`), ideas from the
 > document on long-term retention, and the requirement to "show the word immediately

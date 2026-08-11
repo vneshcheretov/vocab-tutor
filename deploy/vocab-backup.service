@@ -1,13 +1,13 @@
 [Unit]
-Description=Vocab bot DB backup
+Description=Vocab tutor DB backup
 
 [Service]
 Type=oneshot
-# WorkingDirectory обязателен: .env задаёт относительный DB_PATH=vocab.db, и без
-# него путь резолвится в /vocab.db (пустая база → пустой бэкап).
-WorkingDirectory=/opt/vocab_bot
-EnvironmentFile=/opt/vocab_bot/.env
-Environment=DB_PATH=/opt/vocab_bot/vocab.db
-Environment=BACKUP_DIR=/opt/vocab_bot/backups
+# WorkingDirectory is required: .env sets a relative DB_PATH=vocab.db, and without
+# it the path resolves to /vocab.db (empty DB → empty backup).
+WorkingDirectory=/opt/vocab_tutor
+EnvironmentFile=/opt/vocab_tutor/.env
+Environment=DB_PATH=/opt/vocab_tutor/vocab.db
+Environment=BACKUP_DIR=/opt/vocab_tutor/backups
 Environment=KEEP=14
-ExecStart=/opt/vocab_bot/scripts/backup.sh
+ExecStart=/opt/vocab_tutor/scripts/backup.sh

@@ -5,16 +5,16 @@
 # while the bot is running (unlike a raw cp or backup() on a "cold" connection).
 #
 # Interface via the environment (set in vocab-backup.service):
-#   DB_PATH       path to the DB    (default /opt/vocab_bot/vocab.db)
-#   BACKUP_DIR    where to store     (default /opt/vocab_bot/backups)
+#   DB_PATH       path to the DB    (default /opt/vocab_tutor/vocab.db)
+#   BACKUP_DIR    where to store     (default /opt/vocab_tutor/backups)
 #   KEEP          how many to keep   (default 14)
 #   VOCAB_PYTHON  interpreter        (default the bot env's python)
 set -euo pipefail
 
-DB_PATH="${DB_PATH:-/opt/vocab_bot/vocab.db}"
-BACKUP_DIR="${BACKUP_DIR:-/opt/vocab_bot/backups}"
+DB_PATH="${DB_PATH:-/opt/vocab_tutor/vocab.db}"
+BACKUP_DIR="${BACKUP_DIR:-/opt/vocab_tutor/backups}"
 KEEP="${KEEP:-14}"
-PY="${VOCAB_PYTHON:-/opt/vocab_bot/envs/vocab/bin/python}"
+PY="${VOCAB_PYTHON:-/opt/vocab_tutor/envs/vocab/bin/python}"
 
 exec "$PY" - "$DB_PATH" "$BACKUP_DIR" "$KEEP" <<'PY'
 import glob

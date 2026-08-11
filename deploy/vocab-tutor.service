@@ -1,0 +1,21 @@
+[Unit]
+Description=Vocab tutor (Telegram spaced-repetition, 6 languages)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vocab_tutor
+EnvironmentFile=/opt/vocab_tutor/.env
+# Path to the vocab env's python (override for your server).
+Environment=VOCAB_PYTHON=/opt/vocab_tutor/envs/vocab/bin/python
+ExecStart=/opt/vocab_tutor/run.sh
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vocab_tutor
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

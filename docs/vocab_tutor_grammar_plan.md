@@ -1,4 +1,4 @@
-# vocab_bot — roadmap: grammar topics and exercises
+# vocab_tutor — roadmap: grammar topics and exercises
 
 > Plan version: extends the core (`develop`) with a second subject area — grammar.
 > Builds on what's already built for vocabulary: the FSRS skill ladder, the session

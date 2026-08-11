@@ -20,7 +20,7 @@ frontend-agnostic core that also powers an **HTTP API** next to the Telegram bot
 
 ## How learning works (in short)
 
-The scheduling source of truth is one FSRS card **per (word, skill)** in `fsrs_cards`; the `words` row is a denormalised mirror for stats. A card's `due_at` is the only alarm — a word resurfaces exactly when FSRS says so (minutes after "again", months after several "good"s). New words are introduced without a test first; the real check is the next day. See `docs/vocab_bot_learning_plan.md` for the full design, and `docs/vocab_bot_grammar_plan.md` for the planned grammar track.
+The scheduling source of truth is one FSRS card **per (word, skill)** in `fsrs_cards`; the `words` row is a denormalised mirror for stats. A card's `due_at` is the only alarm — a word resurfaces exactly when FSRS says so (minutes after "again", months after several "good"s). New words are introduced without a test first; the real check is the next day. See `docs/vocab_tutor_learning_plan.md` for the full design, and `docs/vocab_tutor_grammar_plan.md` for the planned grammar track.
 
 ## Architecture
 
@@ -147,7 +147,7 @@ hermano	brother
 ## Deployment
 
 - **Docker** — `docker compose up -d` (see `deploy/README.md`).
-- **Bare-metal** — systemd unit + backup timer templates in `deploy/`; daily SQLite backup via `scripts/backup.sh`. Logs: `journalctl -u vocab-bot -f`.
+- **Bare-metal** — systemd unit + backup timer templates in `deploy/`; daily SQLite backup via `scripts/backup.sh`. Logs: `journalctl -u vocab-tutor -f`.
 
 ## Testing & CI
 

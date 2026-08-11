@@ -28,15 +28,15 @@ API only: `uvicorn vocab_tutor.api:create_default_app --factory`.
 
 ## Bare-metal VPS (example) — systemd + timers
 
-The units in this folder are templates (the `/opt/vocab_bot` paths are a convention, no secrets):
+The units in this folder are templates (the `/opt/vocab_tutor` paths are a convention, no secrets):
 
-- `vocab-bot.service` — the bot (polling) via `run.sh`.
+- `vocab-tutor.service` — the bot (polling) via `run.sh`.
 - `vocab-backup.service` + `vocab-backup.timer` — a daily SQLite backup (`scripts/backup.sh`).
 
 ```bash
-sudo cp deploy/vocab-bot.service deploy/vocab-backup.* /etc/systemd/system/
+sudo cp deploy/vocab-tutor.service deploy/vocab-backup.* /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now vocab-bot.service vocab-backup.timer
+sudo systemctl enable --now vocab-tutor.service vocab-backup.timer
 ```
 
 The personal rollout flow for a specific server (rsync + restart) is kept in `deploy.sh`

@@ -1,4 +1,4 @@
-"""Тесты токенов HTTP-API (подпись/срок/привязка к user_id)."""
+"""HTTP API token tests (signature/expiry/binding to user_id)."""
 
 from __future__ import annotations
 

@@ -1,18 +1,18 @@
-"""Локализация UI: русский текст — источник, перевод берётся из каталога.
+"""UI localisation: the Russian text is the source, the translation comes from a catalog.
 
-`t(lang, text, **kw)` — вернуть текст на языке `lang`. Нет перевода → русский
-исходник. `format(**kw)` применяется поверх (плейсхолдеры {name} сохраняются в
-переводах). Функция НИКОГДА не бросает исключение: при кривом переводе форматирует
-русский исходник, в худшем случае возвращает исходник как есть.
+`t(lang, text, **kw)` returns the text in language `lang`. No translation → the Russian
+source. `format(**kw)` is applied on top (placeholders {name} are preserved in the
+translations). The function NEVER raises: on a broken translation it formats the Russian
+source, and in the worst case returns the source as-is.
 
-Каталог `TRANSLATIONS` (ru-строка → {lang: перевод}) — в `locales.py`.
+The `TRANSLATIONS` catalog (ru string → {lang: translation}) lives in `locales.py`.
 """
 
 from __future__ import annotations
 
 from .locales import TRANSLATIONS
 
-DEFAULT_LANG = "ru"  # язык исходных строк в коде
+DEFAULT_LANG = "ru"  # language of the source strings in the code
 
 
 def t(lang: str, text: str, **kw) -> str:
@@ -23,8 +23,8 @@ def t(lang: str, text: str, **kw) -> str:
         return tpl
     try:
         return tpl.format(**kw)
-    except Exception:              # несогласованные плейсхолдеры в переводе
+    except Exception:              # inconsistent placeholders in the translation
         try:
-            return text.format(**kw)  # откат на русский исходник
+            return text.format(**kw)  # fall back to the Russian source
         except Exception:
             return text

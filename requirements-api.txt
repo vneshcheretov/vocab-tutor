@@ -1,3 +1,0 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-redis>=5          # хранилище учебных сессий HTTP-API (если задан REDIS_URL)

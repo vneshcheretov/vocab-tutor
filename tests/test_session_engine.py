@@ -1,4 +1,4 @@
-"""Тесты учебной петли поверх ядра (SessionEngine + in-memory SessionStore)."""
+"""Tests for the learning loop over the core (SessionEngine + in-memory SessionStore)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ run = asyncio.run
 
 
 class FakeProvider:
-    """Детерминированный провайдер: перевод/клоуз по шаблону, проверка по expected."""
+    """Deterministic provider: translate/cloze by template, checking against expected."""
 
     async def assign_groups(self, words, base, existing):
         return {}
@@ -46,7 +46,7 @@ def _engine():
 
 
 def _expected_for(store, card):
-    """Правильный ответ для текущей карточки: узнавание — перевод, иначе — термин."""
+    """The correct answer for the current card: recognition — translation, else — the term."""
     w = store.get_word(card["word_id"])
     return w.translation if card["skill"] == "recognition" else w.term
 
@@ -57,7 +57,7 @@ def test_full_review_walk_completes():
 
     view = run(engine.start(1, "review", "es"))
     assert view["phase"] == "question"
-    assert view["planned"] == 4  # новое слово в /review идёт по полной лестнице
+    assert view["planned"] == 4  # a new word in /review goes through the full ladder
 
     steps = 0
     while view["phase"] == "question":

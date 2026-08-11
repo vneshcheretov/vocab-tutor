@@ -1,10 +1,10 @@
-"""APScheduler: персональные напоминания + предгенерация упражнений (§12.3).
+"""APScheduler: personal reminders + exercise pre-generation (§12.3).
 
-Важно (§5): напоминание — НЕ LLM. Тик считает due-слова и стучится в Telegram.
-LLM участвует лишь в предгенерации упражнений (кэш) перед сессией.
+Important (§5): the reminder is NOT an LLM. The tick counts due words and pings
+Telegram. The LLM is only involved in pre-generating exercises (cache) before a session.
 
-Тик раз в 30 минут: для каждого пользователя сверяем его личное reminder_time
-(в его таймзоне) с текущим временем и шлём не чаще одного раза в день.
+Tick every 30 minutes: for each user we compare their personal reminder_time
+(in their timezone) with the current time and send at most once a day.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from .models import SKILL_EXERCISE, lang_flag
 log = logging.getLogger(__name__)
 
 TICK_MINUTES = 30
-PREGEN_CAP = 30    # сколько слов максимум предгенерировать к сессии
-PREGEN_BATCH = 8   # размер батча для одной генерации (баланс амортизации/надёжности)
+PREGEN_CAP = 30    # how many words to pre-generate for a session at most
+PREGEN_BATCH = 8   # batch size for one generation (amortisation/reliability balance)
 
 
 def setup_scheduler(
@@ -53,7 +53,7 @@ def setup_scheduler(
             except ValueError:
                 continue
             target = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
-            # окно [target, target+TICK): пора напомнить
+            # window [target, target+TICK): time to remind
             if not (timedelta(0) <= (local - target) < timedelta(minutes=TICK_MINUTES)):
                 continue
             if last_sent.get(user_id) == local.date():
@@ -64,10 +64,10 @@ def setup_scheduler(
                 continue
             last_sent[user_id] = local.date()
 
-            # Предгенерируем контекстные (fill_blank) навыки БАТЧЕМ: одно обращение
-            # к LLM на пачку слов одного языка (амортизирует системный промпт).
-            # Перевод (recognition/production) и immersion генерятся без кэша/на месте.
-            pregen: dict[str, list] = {}  # язык -> слова под контекстный cloze
+            # Pre-generate context (fill_blank) skills in a BATCH: one LLM call per
+            # batch of words of one language (amortises the system prompt).
+            # Translation (recognition/production) and immersion are generated on the fly.
+            pregen: dict[str, list] = {}  # language -> words for a context cloze
             for w, skill in items[:PREGEN_CAP]:
                 ex_type, gen_dir = SKILL_EXERCISE.get(skill, ("translate", "recognition"))
                 if ex_type == "fill_blank" and gen_dir != "immersion":
@@ -82,7 +82,7 @@ def setup_scheduler(
                         for wid, ex in exmap.items():
                             store.cache_exercise(wid, ex)
                     except LLMError as e:
-                        log.warning("Батч-предгенерация (%s): %s", lang, e)
+                        log.warning("Batch pre-generation (%s): %s", lang, e)
 
             words = [w for w, _ in items]
             by_lang = Counter(w.language for w in words)

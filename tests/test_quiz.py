@@ -1,4 +1,4 @@
-"""Тесты сборки вариантов квиза и состояния QuizSession."""
+"""Tests for quiz option assembly and QuizSession state."""
 
 from __future__ import annotations
 
@@ -23,16 +23,16 @@ def _word(wid: int, term: str) -> Word:
 def test_quiz_options_include_correct_and_are_unique():
     pool = ["azul", "rojo", "verde", "amarillo", "negro"]
     options, idx = _quiz_options("azul", pool)
-    assert options[idx] == "azul"           # верный на своём месте
-    assert len(options) == QUIZ_OPTIONS      # 1 верный + 3 дистрактора
-    assert len(set(o.lower() for o in options)) == len(options)  # без дублей
+    assert options[idx] == "azul"           # the correct one in its place
+    assert len(options) == QUIZ_OPTIONS      # 1 correct + 3 distractors
+    assert len(set(o.lower() for o in options)) == len(options)  # no duplicates
     assert "azul" not in [o for i, o in enumerate(options) if i != idx]
 
 
 def test_quiz_options_small_pool():
     options, idx = _quiz_options("azul", ["azul", "rojo"])
     assert options[idx] == "azul"
-    assert len(options) == 2  # дистракторов мало — сколько есть
+    assert len(options) == 2  # few distractors — as many as there are
 
 
 def test_quiz_session_flow():
@@ -41,4 +41,4 @@ def test_quiz_session_flow():
     q.advance()
     assert q.current.term == "rojo"
     q.advance()
-    assert q.current is None  # квиз пройден
+    assert q.current is None  # quiz finished

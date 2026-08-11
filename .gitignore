@@ -15,3 +15,13 @@ build/
 *.egg-info/
 dist/
 deploy.sh
+# OS / editor / tooling noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+.python-version
+.mypy_cache/
+.coverage
+htmlcov/

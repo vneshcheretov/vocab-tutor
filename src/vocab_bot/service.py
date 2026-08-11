@@ -1,8 +1,8 @@
-"""Frontend-agnostic сценарии (use-cases) над ядром.
+"""Frontend-agnostic use-cases over the core.
 
-Работают с `Store` и `LLMProvider`, возвращают ДАННЫЕ (dataclass/dict), не
-привязаны к Telegram. Общие для Telegram-адаптера и HTTP-API — «одно ядро,
-несколько фронтов». Презентацию (тексты/кнопки) делает уже адаптер.
+They work with `Store` and `LLMProvider` and return DATA (dataclass/dict), not tied
+to Telegram. Shared between the Telegram adapter and the HTTP API — "one core, several
+frontends". Presentation (texts/buttons) is left to the adapter.
 """
 
 from __future__ import annotations
@@ -16,28 +16,28 @@ from .llm.base import LLMError, LLMProvider
 
 log = logging.getLogger(__name__)
 
-AUTOCLUSTER_MAX = 300  # больше — не гоняем LLM-кластеризацию (дорого)
+AUTOCLUSTER_MAX = 300  # above this — skip LLM clustering (too expensive)
 
 
 @dataclass
 class ImportResult:
-    language: str            # итоговый язык (учтён hint из подписи)
-    added: int               # добавлено слов
-    skipped: int             # пропущено дубликатов
-    group: str | None        # если задана единая тема (заголовком/подписью)
-    groups: list[tuple[str, int]]  # текущие группы языка (имя, кол-во)
+    language: str            # resulting language (caption hint taken into account)
+    added: int               # words added
+    skipped: int             # duplicates skipped
+    group: str | None        # if a single theme was set (by header/caption)
+    groups: list[tuple[str, int]]  # current groups of the language (name, count)
 
 
 async def import_words(
     store: Store, provider: LLMProvider, user_id: int, default_language: str,
     text: str, caption: str | None = None,
 ) -> ImportResult:
-    """Разобрать пачку «слово - перевод», добавить, при необходимости разложить по
-    темам LLM (если тема не задана вручную). Возвращает сводку — без сообщений."""
+    """Parse a batch of "term - translation", add it, and if needed split into topics
+    via the LLM (when a theme was not set manually). Returns a summary — no messages."""
     lang_hint, group_hint = importer.detect_language_hint(caption)
     language = lang_hint or default_language
 
-    # Заголовок из первой строки без разделителя = тема на весь файл (приоритетнее).
+    # A header from the first line without a separator = theme for the whole file (wins).
     header_group = importer.first_line_group(text)
     default_group = header_group or group_hint
 
@@ -49,7 +49,7 @@ async def import_words(
 
     created = store.add_many(user_id, language, parsed)
 
-    # Авто-кластеризация — только если тему не задали вручную.
+    # Auto-clustering — only if no theme was set manually.
     if not default_group:
         ungrouped = [w for w in created if w.group_name is None]
         if ungrouped and len(ungrouped) <= AUTOCLUSTER_MAX:
@@ -62,7 +62,7 @@ async def import_words(
                     if emoji:
                         store.set_emoji(wid, emoji)
             except LLMError as e:
-                log.warning("Авто-кластеризация не удалась: %s", e)
+                log.warning("Auto-clustering failed: %s", e)
 
     return ImportResult(
         language=language, added=len(created), skipped=len(parsed) - len(created),
@@ -73,13 +73,13 @@ async def import_words(
 @dataclass
 class PlanSummary:
     language: str
-    due_reviews: int   # просроченных повторений (по навыкам)
-    new_words: int     # новых слов, доступных к изучению
-    done_today: bool   # дневной /review уже завершён
+    due_reviews: int   # overdue repetitions (per skill)
+    new_words: int     # new words available to learn
+    done_today: bool   # today's /review already finished
 
 
 def plan_summary(store: Store, user_id: int, language: str | None = None) -> PlanSummary:
-    """Сводка по дневному плану (без запуска сессии) — для API/статистики."""
+    """Summary of the daily plan (without starting a session) — for API/statistics."""
     s = store.get_settings(user_id)
     lang = language or s.default_language
     return PlanSummary(

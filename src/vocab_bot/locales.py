@@ -1,7 +1,7 @@
-"""Каталог переводов UI (ru-строка → {lang: перевод}). Сгенерирован LLM.
+"""UI translation catalogue (ru string → {lang: translation}). LLM-generated.
 
-Плейсхолдеры {name} и HTML-теги сохранены во всех переводах. Языки: en, es, fr,
-de, zh (ru — исходник).
+Placeholders like {name} and HTML tags are preserved in every translation. Languages:
+en, es, fr, de, zh (ru is the source).
 """
 
 from __future__ import annotations

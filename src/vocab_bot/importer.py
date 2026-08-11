@@ -1,11 +1,11 @@
-"""Гибкий парсер пар «слово - перевод» из текста/файла.
+"""Flexible parser of "term - translation" pairs from text/file.
 
-Правила формата (описаны также в /help и README):
-  * одна пара на строку;
-  * разделитель между словом и переводом — любой из: ' - ', ' — ', ' – ', ';', таб;
-  * строка вида '# Цвета' или '## Семья' задаёт группу для последующих строк;
-  * пустые строки игнорируются;
-  * если в переводе несколько вариантов, оставляем как есть (через запятую).
+Format rules (also described in /help and the README):
+  * one pair per line;
+  * separator between term and translation — any of: ' - ', ' — ', ' – ', ';', tab;
+  * a line like '# Colores' or '## Familia' sets a group for the following lines;
+  * empty lines are ignored;
+  * if the translation has several variants, we keep them as-is (comma-separated).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import re
 
 from .models import ParsedWord
 
-# Разделители в порядке приоритета (сначала явные с пробелами, потом символы).
+# Separators in priority order (explicit ones with spaces first, then symbols).
 _SEPARATORS = [" - ", " — ", " – ", "\t", ";", " -", "- ", "—", "–"]
 
 
@@ -29,7 +29,7 @@ def _split_pair(line: str) -> tuple[str, str] | None:
 
 
 def parse(text: str) -> list[ParsedWord]:
-    """Разбирает текст в список ParsedWord. Некорректные строки пропускаются."""
+    """Parse text into a list of ParsedWord. Malformed lines are skipped."""
     result: list[ParsedWord] = []
     current_group: str | None = None
     for raw in text.splitlines():
@@ -48,11 +48,11 @@ def parse(text: str) -> list[ParsedWord]:
 
 
 def first_line_group(text: str) -> str | None:
-    """Первая непустая строка без разделителя (и без '#') — тема на весь файл.
+    """The first non-empty line without a separator (and without '#') — theme for the file.
 
-    Позволяет вручную задать ОДНУ тему для всех слов вместо мелкой
-    LLM-кластеризации. Если первая строка — это уже пара «слово - перевод»
-    или '#'-заголовок, возвращаем None (обрабатывается как раньше).
+    Lets you set ONE theme for all words manually instead of fine-grained LLM
+    clustering. If the first line is already a "term - translation" pair or a
+    '#' header, returns None (handled as before).
     """
     for raw in text.splitlines():
         line = raw.strip()
@@ -65,9 +65,9 @@ def first_line_group(text: str) -> str | None:
 
 
 def detect_language_hint(caption: str | None) -> tuple[str | None, str | None]:
-    """Из подписи к файлу вытаскивает язык и группу, если заданы.
+    """Extract the language and group from a file caption, if provided.
 
-    Примеры подписи: 'es', 'en Цвета', 'es: Семья'. Возвращает (lang, group).
+    Example captions: 'es', 'en Colores', 'es: Familia'. Returns (lang, group).
     """
     if not caption:
         return None, None

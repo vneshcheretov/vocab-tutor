@@ -1,4 +1,4 @@
-"""Тесты Этапа 1 плана развития: M1 (reveal-петля), M2 (знакомство), M6 (лог)."""
+"""Stage 1 roadmap tests: M1 (reveal loop), M2 (introduction), M6 (log)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _word(wid: int) -> Word:
                 interval_days=0, stability=0, difficulty=0, reps=0, lapses=0, fsrs_card={})
 
 
-# -- M1: закрепление, offset-переспрос, T_reveal --------------------------------
+# -- M1: consolidation, offset re-ask, T_reveal ---------------------------------
 
 def test_consolidation_ok_ignores_case_and_accents():
     assert consolidation_ok("Café", "cafe")
@@ -50,19 +50,19 @@ def test_consolidation_ok_ignores_case_and_accents():
 
 def test_requeue_offset_and_limit():
     w = _word(1)
-    fillers = [(_word(i), "recognition") for i in range(2, 8)]  # 6 заполнителей
+    fillers = [(_word(i), "recognition") for i in range(2, 8)]  # 6 fillers
     s = ReviewSession(1, [(w, "recognition"), *fillers])
-    assert s.next_word() is w  # достаём w, в очереди 6 заполнителей
+    assert s.next_word() is w  # take w, 6 fillers in the queue
     assert s.requeue() is True
     pos = [it[0] for it in s.queue].index(w)
-    assert 4 <= pos <= 6  # вернули не следующим, а через 4–6 карточек
+    assert 4 <= pos <= 6  # requeued not next, but 4–6 cards later
     assert s.requeue() is True
-    assert s.requeue() is False  # лимит MAX_RETRIES исчерпан
+    assert s.requeue() is False  # MAX_RETRIES limit exhausted
     assert s.retries[(w.id, "recognition")] == MAX_RETRIES
 
 
 def test_session_items_track_skill_keys():
-    # B: одно слово в очереди на нескольких навыках — FSRS/закрытие по (слово, навык)
+    # B: one word queued for multiple skills — FSRS/closing keyed by (word, skill)
     w = _word(1)
     s = ReviewSession(1, [(w, "recognition"), (w, "production")], ladder=True)
     assert s.planned == 2 and s.ladder
@@ -73,46 +73,46 @@ def test_session_items_track_skill_keys():
     assert s.is_scheduled()
     s.next_word()
     assert s.current_skill == "production"
-    assert not s.is_scheduled()          # другой навык — отдельный ключ
+    assert not s.is_scheduled()          # a different skill — a separate key
     assert (w.id, "recognition") in s.completed
 
 
 def test_reveal_timeout_default_and_clamped():
     assert reveal_timeout(None) == REVEAL_DEFAULT
-    assert reveal_timeout(deque([5.0] * 3)) == REVEAL_DEFAULT  # мало данных
-    # медиана 10 * 2.5 = 25 → зажимается до максимума
+    assert reveal_timeout(deque([5.0] * 3)) == REVEAL_DEFAULT  # few samples
+    # median 10 * 2.5 = 25 → clamped to the maximum
     assert reveal_timeout(deque([10.0] * 5)) == REVEAL_MAX
-    # медиана 2 * 2.5 = 5 → поднимается до минимума
+    # median 2 * 2.5 = 5 → raised to the minimum
     assert reveal_timeout(deque([2.0] * 5)) == REVEAL_MIN
-    # медиана 4 * 2.5 = 10 → внутри диапазона
+    # median 4 * 2.5 = 10 → within range
     assert reveal_timeout(deque([4.0] * 6)) == 10.0
 
 
-# -- M2: знакомство и отсрочка --------------------------------------------------
+# -- M2: introduction and deferral ----------------------------------------------
 
 def test_intro_tracking_and_defer(store: Store):
     w = store.add_word(1, "es", "mostaza", "горчица")
     assert store.was_introduced(w.id) is False
-    # новое слово доступно сегодня
+    # a new word is available today
     assert any(x.id == w.id for x in store.get_due_words(1, session_limit=25))
 
     store.mark_introduced(w.id)
     store.defer_word(w.id, days=1)
     assert store.was_introduced(w.id) is True
-    # после знакомства реальная проверка — не сегодня
+    # after the introduction, the real test is not today
     assert all(x.id != w.id for x in store.get_due_words(1, session_limit=25))
-    # карточка осталась «новой» (reps не тронут, FSRS не писался)
+    # the card stayed "new" (reps untouched, no FSRS write)
     assert store.get_word(w.id).reps == 0
 
 
 def test_mark_introduced_is_idempotent(store: Store):
     w = store.add_word(1, "es", "azul", "синий")
     store.mark_introduced(w.id)
-    store.mark_introduced(w.id)  # повторно — без ошибки
+    store.mark_introduced(w.id)  # again — no error
     assert store.was_introduced(w.id) is True
 
 
-# -- M6: журнал неверных ответов ------------------------------------------------
+# -- M6: wrong-answer log --------------------------------------------------------
 
 def test_log_wrong_answer(store: Store):
     w = store.add_word(1, "es", "azul", "синий")

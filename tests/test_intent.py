@@ -1,4 +1,4 @@
-"""Тесты быстрой эвристики намерения (без LLM)."""
+"""Tests for the quick intent heuristic (without an LLM)."""
 
 from __future__ import annotations
 

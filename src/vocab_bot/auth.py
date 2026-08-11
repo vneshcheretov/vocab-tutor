@@ -1,10 +1,10 @@
-"""Аутентификация HTTP-API: подписанные токены (HMAC-SHA256, без внешних зависимостей).
+"""HTTP API authentication: signed tokens (HMAC-SHA256, no external dependencies).
 
-Модель простая и под стать боту: единый пароль (`BOT_PASSWORD`) обменивается на
-токен, привязанный к `user_id` и сроку жизни. Токен самодостаточен (проверяется
-подписью, состояние на сервере не нужно) — это удобно и для stateless-фронтов
-(iOS), и для масштабирования. Секрет подписи — `AUTH_SECRET` (по умолчанию
-производный от пароля бота).
+The model is simple and matches the bot: a single password (`BOT_PASSWORD`) is
+exchanged for a token bound to a `user_id` and a lifetime. The token is
+self-contained (verified by signature, no server-side state) — convenient both
+for stateless frontends (iOS) and for scaling. The signing secret is `AUTH_SECRET`
+(derived from the bot password by default).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import time
 
 
 class AuthError(Exception):
-    """Токен невалиден, просрочен или подпись не сходится."""
+    """Token is invalid, expired, or the signature does not match."""
 
 
 def _sign(secret: str, payload: str) -> str:
@@ -23,28 +23,28 @@ def _sign(secret: str, payload: str) -> str:
 
 
 def issue_token(secret: str, user_id: int, ttl_seconds: int) -> str:
-    """Выдать токен `user_id.exp.sig` со сроком жизни `ttl_seconds`."""
+    """Issue a `user_id.exp.sig` token with a lifetime of `ttl_seconds`."""
     exp = int(time.time()) + ttl_seconds
     payload = f"{user_id}.{exp}"
     return f"{payload}.{_sign(secret, payload)}"
 
 
 def verify_token(secret: str, token: str) -> int:
-    """Проверить токен и вернуть `user_id`. Бросает `AuthError` при любой проблеме."""
+    """Verify the token and return its `user_id`. Raises `AuthError` on any problem."""
     try:
         user_part, exp_part, sig = token.split(".")
         payload = f"{user_part}.{exp_part}"
         exp = int(exp_part)
         user_id = int(user_part)
     except (ValueError, AttributeError) as e:
-        raise AuthError("некорректный формат токена") from e
+        raise AuthError("malformed token") from e
     if not hmac.compare_digest(sig, _sign(secret, payload)):
-        raise AuthError("подпись не сходится")
+        raise AuthError("signature mismatch")
     if exp < int(time.time()):
-        raise AuthError("токен просрочен")
+        raise AuthError("token expired")
     return user_id
 
 
 def derive_secret(auth_secret: str, bot_password: str) -> str:
-    """Секрет подписи: явный `AUTH_SECRET` или производный от пароля бота."""
+    """Signing secret: an explicit `AUTH_SECRET`, or derived from the bot password."""
     return auth_secret or hashlib.sha256(f"vocab-auth:{bot_password}".encode()).hexdigest()

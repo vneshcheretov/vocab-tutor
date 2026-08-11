@@ -1,4 +1,4 @@
-"""Точка входа: `python -m vocab_bot`."""
+"""Entry point: `python -m vocab_bot`."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .llm.openai_provider import OpenAIProvider
 from .models import LANGUAGES
 from .scheduler import setup_scheduler
 
-# (команда, ru-описание) — описания локализуются через каталог переводов.
+# (command, ru description) — descriptions are localised via the translation catalog.
 MENU_COMMANDS = [
     ("review", "Ежедневный план повторения"),
     ("continue", "Продолжить текущую сессию"),
@@ -41,10 +41,10 @@ MENU_COMMANDS = [
 
 
 async def _set_menu(bot: Bot) -> None:
-    """Нативное меню Telegram — по языковым scope (клиент выбирает по своему языку)."""
+    """Native Telegram menu — per language scope (the client picks by its language)."""
     def cmds(lang: str) -> list[BotCommand]:
         return [BotCommand(command=c, description=t(lang, d)) for c, d in MENU_COMMANDS]
-    # Дефолт (языки вне списка) — английский; плюс явно каждый поддерживаемый язык.
+    # Default (languages outside the list) — English; plus each supported language explicitly.
     await bot.set_my_commands(cmds("en"), scope=BotCommandScopeDefault())
     for lang in LANGUAGES:
         await bot.set_my_commands(cmds(lang), scope=BotCommandScopeDefault(),
@@ -77,18 +77,18 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=MemoryStorage())
-    # Онбординг (FSM) — первым, чтобы его state-хендлеры имели приоритет.
+    # Onboarding (FSM) first, so its state handlers take priority.
     dp.include_router(build_onboarding_router(store, provider, config))
     dp.include_router(build_router(store, provider, sessions, config))
 
     scheduler = setup_scheduler(bot, store, provider, config)
     scheduler.start()
-    log.info("Планировщик запущен (тик каждые 30 мин, TZ %s)", config.timezone)
+    log.info("Scheduler started (tick every 30 min, TZ %s)", config.timezone)
 
     await _set_menu(bot)
 
     try:
-        log.info("Бот запущен (polling)")
+        log.info("Bot started (polling)")
         await dp.start_polling(bot)
     finally:
         scheduler.shutdown(wait=False)

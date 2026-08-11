@@ -1,4 +1,4 @@
-"""Тесты техники «перевод фразы» (sentence) — опциональный output-навык."""
+"""Tests for the "phrase translation" technique (sentence) — an optional output skill."""
 
 from __future__ import annotations
 
@@ -45,10 +45,10 @@ def _engine():
 
 
 def test_sentence_is_opt_in_only():
-    # По умолчанию (без техник) верхний навык sentence в лестницу не входит.
+    # By default (no techniques), the top sentence skill isn't part of the ladder.
     s = Settings(user_id=1)
     assert "sentence" not in s.skills_for("es")
-    # Выбрал через /techniques — появился.
+    # Selected via /techniques — it appeared.
     s2 = Settings(user_id=1, techniques=("recognition", "sentence"))
     assert s2.skills_for("es") == ("recognition", "sentence")
 
@@ -64,10 +64,10 @@ def test_sentence_card_hides_reference_and_shows_hints():
     card = view["card"]
     assert card["exercise_type"] == "sentence" and card["skill"] == "sentence"
     assert card["hints"] and card["hints"][0]["word"] == "veo"
-    # ни целевое слово, ни эталонный перевод НЕ утекают в карточку вопроса
+    # neither the target word nor the reference translation leaks into the question card
     assert "target" not in card
-    assert "azul" not in str(card)          # целевое слово не раскрыто
-    assert "Veo azul." not in str(card)     # эталон не раскрыт
+    assert "azul" not in str(card)          # the target word isn't revealed
+    assert "Veo azul." not in str(card)     # the reference isn't revealed
     assert card["prompt"] == "Я вижу синий."
 
 
@@ -81,7 +81,7 @@ def test_sentence_correct_answer_grades_good_and_completes():
     view = run(engine.answer(1, "Veo azul.", 2000))
     assert view["result"]["correct"] is True and view["result"]["grade"] == "good"
     assert view["phase"] == "finished"
-    # FSRS-карточка навыка sentence записана.
+    # the sentence skill's FSRS card is written.
     row = store.conn.execute(
         "SELECT reps FROM fsrs_cards WHERE word_id = ? AND direction = 'sentence'", (w.id,)
     ).fetchone()
@@ -97,5 +97,5 @@ def test_sentence_wrong_answer_reveals_reference():
     run(engine.start(1, "review", "es"))
     view = run(engine.answer(1, "не знаю как", 5000))
     assert view["phase"] == "consolidation" and view["card"]["kind"] == "reveal"
-    assert view["card"]["example"] == "Veo azul."   # показали эталонный перевод
-    assert view["card"]["target"] == "azul"         # закрепляем само слово
+    assert view["card"]["example"] == "Veo azul."   # showed the reference translation
+    assert view["card"]["target"] == "azul"         # we consolidate the word itself

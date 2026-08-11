@@ -1,8 +1,8 @@
-"""Онбординг на /start: пароль-гейт и опрос новичка (FSM).
+"""Onboarding on /start: password gate and a newcomer survey (FSM).
 
-Шаги: пароль → какой язык учить → основной (родной) язык → уровень → время
-напоминаний → похвала + оригинальный комплимент от LLM. UI онбординга — на языке
-клиента Telegram (base ещё не выбран).
+Steps: password → which language to learn → base (native) language → level → reminder
+time → praise + an original compliment from the LLM. The onboarding UI is in the
+Telegram client's language (base not chosen yet).
 """
 
 from __future__ import annotations
@@ -33,14 +33,14 @@ _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 
 def _ui(event) -> str:
-    """Язык интерфейса онбординга — по языку клиента Telegram (до выбора base)."""
+    """Onboarding UI language — by the Telegram client's language (before base is chosen)."""
     user = getattr(event, "from_user", None)
     code = (getattr(user, "language_code", None) or "")[:2].lower()
     return code if code in LANGUAGES_META else "ru"
 
 
 def _lang_choices_kb(prefix: str, exclude: tuple[str, ...] = ()) -> InlineKeyboardMarkup:
-    """Клавиатура выбора языка из реестра (2 в ряд), с флагом и родным названием."""
+    """Language-picker keyboard from the registry (2 per row), with flag and native name."""
     btns = [InlineKeyboardButton(text=f"{m['flag']} {m['native']}",
                                  callback_data=f"{prefix}:{code}")
             for code, m in LANGUAGES_META.items() if code not in exclude]
@@ -86,7 +86,7 @@ def build_onboarding_router(
                 settings.base_language,
             )
         except LLMError as e:
-            log.warning("Комплимент не сгенерирован: %s", e)
+            log.warning("Compliment not generated: %s", e)
             compliment = t(settings.base_language,
                            "У тебя отличный старт — будущее «я» скажет спасибо. 🌱")
         await state.clear()
@@ -140,7 +140,7 @@ def build_onboarding_router(
         store.update_settings(cb.from_user.id, base_language=base)
         await cb.answer()
         await state.set_state(Onboarding.level)
-        # с этого шага UI уже на выбранном родном языке
+        # from this step the UI is already in the chosen native language
         await cb.message.edit_text(
             t(base, "Какой у тебя уровень? Влияет на сложность примеров и объяснений."),
             reply_markup=_level_kb(base),

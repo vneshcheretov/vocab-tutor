@@ -1,4 +1,4 @@
-"""Схема, подключение и лёгкая миграция SQLite."""
+"""SQLite schema, connection and light migration."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ CREATE TABLE IF NOT EXISTS words (
     translation   TEXT NOT NULL,
     example       TEXT,
     tags          TEXT,
-    group_name    TEXT,                        -- тема/кластер (ручная или от LLM)
-    emoji         TEXT,                        -- визуальный образ слова (опционально)
+    group_name    TEXT,                        -- topic/cluster (manual or from the LLM)
+    emoji         TEXT,                        -- visual image of the word (optional)
     created_at    TEXT NOT NULL,
     due_at        TEXT NOT NULL,
     interval_days REAL NOT NULL DEFAULT 0,
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS words (
     difficulty    REAL NOT NULL DEFAULT 0,
     reps          INTEGER NOT NULL DEFAULT 0,
     lapses        INTEGER NOT NULL DEFAULT 0,
-    fsrs_card     TEXT NOT NULL                -- JSON сериализация карточки py-fsrs
+    fsrs_card     TEXT NOT NULL                -- JSON serialization of the py-fsrs card
 );
 
 CREATE INDEX IF NOT EXISTS idx_words_due
@@ -37,15 +37,15 @@ CREATE TABLE IF NOT EXISTS review_log (
     grade         INTEGER NOT NULL,            -- 0..3 (again/hard/good/easy)
     response_text TEXT,
     exercise_type TEXT,
-    is_practice   INTEGER NOT NULL DEFAULT 0   -- 1 = тренировка группы (не влияет на FSRS)
+    is_practice   INTEGER NOT NULL DEFAULT 0   -- 1 = group practice (does not affect FSRS)
 );
 
 CREATE INDEX IF NOT EXISTS idx_reviewlog_word
     ON review_log (word_id, reviewed_at);
 
--- M3: раздельные FSRS-карточки по «навыкам»-направлениям (у каждого своя
--- stability/расписание). words.* остаётся денормализованным зеркалом для
--- статистики; источник истины для планирования — эта таблица.
+-- M3: separate FSRS cards per "skill"/direction (each has its own stability/
+-- schedule). words.* stays a denormalised mirror for statistics; the source of
+-- truth for scheduling is this table.
 CREATE TABLE IF NOT EXISTS fsrs_cards (
     word_id       INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
     direction     TEXT NOT NULL,               -- recognition|production|context|immersion
@@ -63,34 +63,34 @@ CREATE TABLE IF NOT EXISTS fsrs_cards (
 CREATE INDEX IF NOT EXISTS idx_fsrs_due
     ON fsrs_cards (word_id, due_at);
 
--- Персистентный кэш сгенерированных упражнений (cloze): переживает рестарт,
--- переиспользуется до N показов (экономия токенов). Ключ — (word_id, вид).
+-- Persistent cache of generated exercises (cloze): survives restarts, reused up
+-- to N showings (saves tokens). Key is (word_id, kind).
 CREATE TABLE IF NOT EXISTS exercise_cache (
     word_id     INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
-    kind        TEXT NOT NULL,               -- 'cloze' и т.п.
+    kind        TEXT NOT NULL,               -- 'cloze' etc.
     exercise    TEXT NOT NULL,               -- JSON Exercise
-    uses        INTEGER NOT NULL DEFAULT 0,  -- сколько раз уже выдали
+    uses        INTEGER NOT NULL DEFAULT 0,  -- how many times already served
     created_at  TEXT NOT NULL,
     PRIMARY KEY (word_id, kind)
 );
 
--- M2: слово показано как «знакомство», но ещё не тестировалось.
--- Наличие строки отличает «новое, никогда не виденное» от «представленное,
--- ждёт первой реальной проверки» — не трогая колонки words.
+-- M2: word shown as an "acquaintance" but not tested yet.
+-- The presence of a row distinguishes "new, never seen" from "introduced, awaiting
+-- the first real check" — without touching the words columns.
 CREATE TABLE IF NOT EXISTS word_intro (
     word_id       INTEGER PRIMARY KEY REFERENCES words(id) ON DELETE CASCADE,
     introduced_at TEXT NOT NULL
 );
 
--- M6: журнал неверных свободных ответов (сырьё для golden set, дистракторов,
--- анализа путаниц). Отдельно от review_log, т.к. нужен текст ответа и латентность.
+-- M6: log of incorrect free answers (raw material for a golden set, distractors,
+-- confusion analysis). Separate from review_log because we need the answer text and latency.
 CREATE TABLE IF NOT EXISTS wrong_answers (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     word_id       INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
     answered_at   TEXT NOT NULL,
     user_answer   TEXT,
-    verdict       TEXT,                        -- грейд/вердикт проверки (again/hard/…)
-    latency_ms    INTEGER,                     -- время от показа задания до ответа
+    verdict       TEXT,                        -- grade/verdict of the check (again/hard/…)
+    latency_ms    INTEGER,                     -- time from showing the task to the answer
     exercise_type TEXT
 );
 
@@ -99,30 +99,30 @@ CREATE INDEX IF NOT EXISTS idx_wrong_word
 
 CREATE TABLE IF NOT EXISTS settings (
     user_id          INTEGER PRIMARY KEY,
-    base_language    TEXT NOT NULL DEFAULT 'ru',   -- родной язык (перевод/фидбэк LLM)
-    default_language TEXT NOT NULL DEFAULT 'es',   -- активный изучаемый профиль
+    base_language    TEXT NOT NULL DEFAULT 'ru',   -- native language (LLM translation/feedback)
+    default_language TEXT NOT NULL DEFAULT 'es',   -- active language being learned
     daily_session_limit INTEGER NOT NULL DEFAULT 25,
-    answer_timeout   INTEGER NOT NULL DEFAULT 0,    -- 0=адаптивно, -1=выкл, >0=сек
-    last_review      TEXT NOT NULL DEFAULT '',      -- дата последнего завершённого /review
+    answer_timeout   INTEGER NOT NULL DEFAULT 0,    -- 0=adaptive, -1=off, >0=sec
+    last_review      TEXT NOT NULL DEFAULT '',      -- date of the last finished /review
     reminder_time    TEXT NOT NULL DEFAULT '09:00',
     timezone         TEXT NOT NULL DEFAULT 'Europe/Madrid',
-    authenticated    INTEGER NOT NULL DEFAULT 0,   -- ввёл правильный пароль
-    onboarded        INTEGER NOT NULL DEFAULT 0,   -- прошёл /start-опрос
-    techniques       TEXT NOT NULL DEFAULT ''      -- выбранные техники лестницы (CSV); '' = по /mode
+    authenticated    INTEGER NOT NULL DEFAULT 0,   -- entered the correct password
+    onboarded        INTEGER NOT NULL DEFAULT 0,   -- completed the /start survey
+    techniques       TEXT NOT NULL DEFAULT ''      -- selected ladder techniques (CSV); '' = by /mode
 );
 
--- Пер-язык настройки (универсально на любой язык): потолок лестницы и уровень CEFR.
+-- Per-language settings (universal for any language): ladder ceiling and CEFR level.
 CREATE TABLE IF NOT EXISTS language_prefs (
     user_id   INTEGER NOT NULL,
     language  TEXT NOT NULL,
-    direction TEXT NOT NULL DEFAULT 'immersion',   -- потолок лестницы (/mode)
-    level     TEXT NOT NULL DEFAULT 'A2',          -- уровень CEFR
+    direction TEXT NOT NULL DEFAULT 'immersion',   -- ladder ceiling (/mode)
+    level     TEXT NOT NULL DEFAULT 'A2',          -- CEFR level
     PRIMARY KEY (user_id, language)
 );
 """
 
-# (таблица, колонка, определение) — для мягкой миграции старых БД.
-# Пер-язык настройки (es_direction/en_level/…) переехали в таблицу language_prefs.
+# (table, column, definition) — for soft migration of old DBs.
+# Per-language settings (es_direction/en_level/…) moved to the language_prefs table.
 _MIGRATIONS = [
     ("words", "group_name", "TEXT"),
     ("words", "emoji", "TEXT"),
@@ -134,10 +134,10 @@ _MIGRATIONS = [
     ("settings", "last_review", "TEXT NOT NULL DEFAULT ''"),
     ("settings", "techniques", "TEXT NOT NULL DEFAULT ''"),
     ("review_log", "is_practice", "INTEGER NOT NULL DEFAULT 0"),
-    ("review_log", "direction", "TEXT"),  # M3: навык, по которому был review
+    ("review_log", "direction", "TEXT"),  # M3: the skill the review was for
 ]
 
-_SKILL_FROM_MODE = {  # /mode пользователя → навык, куда переезжает старая карточка
+_SKILL_FROM_MODE = {  # user's /mode → skill the old card migrates into
     "recognition": "recognition",
     "production": "production",
     "immersion": "immersion",
@@ -159,7 +159,7 @@ def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
 
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
-    # Мягкая миграция: добавить недостающие колонки в существующие БД.
+    # Soft migration: add missing columns to existing DBs.
     added: set[tuple[str, str]] = set()
     for table, column, definition in _MIGRATIONS:
         if column not in _columns(conn, table):
@@ -171,10 +171,10 @@ def init_db(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_language_prefs(conn: sqlite3.Connection) -> None:
-    """Перенести старые per-язык колонки settings (es_/en_) в language_prefs."""
+    """Move old per-language settings columns (es_/en_) into language_prefs."""
     cols = _columns(conn, "settings")
     if not {"es_direction", "en_direction", "es_level", "en_level"} <= cols:
-        return  # новая схема — переносить нечего
+        return  # new schema — nothing to move
     rows = conn.execute(
         "SELECT user_id, es_direction, en_direction, es_level, en_level FROM settings"
     ).fetchall()
@@ -193,13 +193,13 @@ def _migrate_language_prefs(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_cards(conn: sqlite3.Connection) -> None:
-    """M3: перенести существующие words.fsrs_card в fsrs_cards под текущим
-    направлением пользователя. Идемпотентно: только для слов без карточек.
+    """M3: move existing words.fsrs_card into fsrs_cards under the user's current
+    direction. Idempotent: only for words that have no cards yet.
     """
     from datetime import datetime, timezone
 
-    # Старое направление берём из language_prefs (или из es_/en_ колонок, если это
-    # совсем старая БД). На новой схеме без per-язык колонок — из language_prefs.
+    # The old direction comes from language_prefs (or from es_/en_ columns on a very
+    # old DB). On the new schema without per-language columns — from language_prefs.
     now = datetime.now(timezone.utc).isoformat()
     rows = conn.execute(
         """

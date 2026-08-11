@@ -1,4 +1,4 @@
-"""Тесты frontend-agnostic сервиса (общего для Telegram и API)."""
+"""Tests for the frontend-agnostic service (shared by Telegram and the API)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from vocab_bot.backend import Store  # noqa: E402
 
 class FakeProvider:
     async def assign_groups(self, words, base, existing):
-        # Без реального LLM: раскидываем всё в тему «Разное».
+        # Without a real LLM: dump everything into the "Разное" (Misc) topic.
         return {w.id: ("Разное", "") for w in words}
 
 
@@ -30,7 +30,7 @@ def test_import_words_with_header_group():
         store, FakeProvider(), 1, "es", "Цвета\nazul - синий\nrojo - красный"))
     assert res.added == 2 and res.skipped == 0
     assert res.group == "Цвета" and res.language == "es"
-    assert dict(store.list_groups(1, "es"))["Цвета"] == 2  # LLM-кластеризацию не звали
+    assert dict(store.list_groups(1, "es"))["Цвета"] == 2  # LLM clustering wasn't called
 
 
 def test_import_words_autocluster_and_dupes():
@@ -38,8 +38,8 @@ def test_import_words_autocluster_and_dupes():
     store.add_word(1, "es", "azul", "синий")
     res = asyncio.run(service.import_words(
         store, FakeProvider(), 1, "es", "azul - голубой\nrojo - красный"))
-    assert res.added == 1 and res.skipped == 1   # azul — дубль
-    assert res.group is None                     # тему не задавали → авто-кластеризация
+    assert res.added == 1 and res.skipped == 1   # azul — duplicate
+    assert res.group is None                     # no topic given → auto-clustering
     assert dict(store.list_groups(1, "es")).get("Разное") == 1
 
 

@@ -1,4 +1,4 @@
-"""Загрузка конфигурации из окружения (.env)."""
+"""Load configuration from the environment (.env)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ load_dotenv()
 def _get(name: str, default: str | None = None, required: bool = False) -> str:
     value = os.getenv(name, default)
     if required and not value:
-        raise RuntimeError(f"Не задана обязательная переменная окружения: {name}")
+        raise RuntimeError(f"Missing required environment variable: {name}")
     return value or ""
 
 
@@ -24,16 +24,16 @@ class Config:
     openai_api_key: str
     openai_model_generate: str
     openai_model_check: str
-    openai_model_pregen: str   # холодный путь (батч-предгенерация) — можно дешевле/медленнее
+    openai_model_pregen: str   # cold path (batch pre-generation) — can be cheaper/slower
     db_path: str
     default_language: str
     daily_session_limit: int
     reminder_time: str  # "HH:MM"
     timezone: str
-    # HTTP-API (вторая точка выхода): хранилище сессий и подпись токенов.
-    redis_url: str          # пусто → in-memory SessionStore
-    auth_secret: str        # пусто → производный от bot_password
-    auth_token_ttl: int     # срок жизни токена API, сек
+    # HTTP API (second entry point): session storage and token signing.
+    redis_url: str          # empty → in-memory SessionStore
+    auth_secret: str        # empty → derived from bot_password
+    auth_token_ttl: int     # API token lifetime, seconds
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -43,7 +43,7 @@ class Config:
             openai_api_key=_get("OPENAI_API_KEY", required=True),
             openai_model_generate=_get("OPENAI_MODEL_GENERATE", "gpt-4o-mini"),
             openai_model_check=_get("OPENAI_MODEL_CHECK", "gpt-4o-mini"),
-            # По умолчанию батч-предгенерация идёт на той же модели, что и generate.
+            # By default batch pre-generation uses the same model as generate.
             openai_model_pregen=(_get("OPENAI_MODEL_PREGEN", "")
                                  or _get("OPENAI_MODEL_GENERATE", "gpt-4o-mini")),
             db_path=_get("DB_PATH", "vocab.db"),

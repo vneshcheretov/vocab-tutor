@@ -1,7 +1,7 @@
-"""Интерфейс LLM-провайдера (см. §5.1 спеки).
+"""LLM provider interface (see spec §5.1).
 
-Вся работа с моделью — за этим интерфейсом, чтобы менять провайдера/модель через
-конфиг, мокать в тестах и аккуратно уходить в fallback (§9.1) при сбоях.
+All work with the model sits behind this interface, so the provider/model can be
+swapped via config, mocked in tests, and gracefully fall back (§9.1) on failures.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from ..models import CheckResult, Exercise, Reading, Word
 
 
 class LLMError(RuntimeError):
-    """Любой сбой обращения к LLM — генерация/проверка недоступны."""
+    """Any failure talking to the LLM — generation/checking unavailable."""
 
 
 class LLMProvider(Protocol):
@@ -20,61 +20,61 @@ class LLMProvider(Protocol):
         self, word: Word, direction: str, base_language: str,
         exercise_type: str = "fill_blank", level: str = "A2",
     ) -> Exercise:
-        """Сгенерировать упражнение по слову с учётом направления и родного языка."""
+        """Generate an exercise for a word, honouring the direction and native language."""
         ...
 
     async def generate_exercises_batch(
         self, words: list[Word], direction: str, base_language: str, level: str = "A2",
     ) -> dict[int, Exercise]:
-        """Батч-генерация cloze за одно обращение (слова одного языка). {word_id: Exercise}."""
+        """Batch-generate cloze in one call (words of one language). {word_id: Exercise}."""
         ...
 
     async def check_answer(
         self, word: Word, exercise: Exercise, user_answer: str,
         direction: str, base_language: str,
     ) -> CheckResult:
-        """Проверить свободный ответ: верно/неверно (бинарно) + разбор (M4)."""
+        """Check a free answer: correct/incorrect (binary) + breakdown (M4)."""
         ...
 
     async def check_translation(
         self, word: Word, exercise: Exercise, user_answer: str, base_language: str,
     ) -> CheckResult:
-        """Проверить перевод целой фразы: смысловая эквивалентность + целевое слово."""
+        """Check a whole-sentence translation: meaning equivalence + the target word."""
         ...
 
     async def verify_cloze(
         self, exercise: Exercise, learning_language: str, base_language: str,
     ) -> bool:
-        """Проверить, что контекст cloze однозначно подсказывает целевое слово (M5)."""
+        """Verify that the cloze context unambiguously cues the target word (M5)."""
         ...
 
     async def generate_reading(
         self, words: list[Word], learning_language: str, base_language: str,
         level: str = "A2",
     ) -> Reading:
-        """Связный текст, где естественно встречаются слова, + вопросы (R1)."""
+        """A coherent text where the words occur naturally, + questions (R1)."""
         ...
 
     async def assign_groups(
         self, words: list[Word], base_language: str,
         existing_groups: list[str] | None = None,
     ) -> dict[int, tuple[str, str]]:
-        """Распределить слова по темам (word_id → (тема, эмодзи)), переиспользуя группы."""
+        """Assign words to topics (word_id → (topic, emoji)), reusing existing groups."""
         ...
 
     async def generate_compliment(self, context: str, base_language: str) -> str:
-        """Короткий оригинальный комплимент/похвала (для онбординга и завершений)."""
+        """A short original compliment/praise (for onboarding and completions)."""
         ...
 
     async def classify_intent(
         self, word: Word, exercise: Exercise, text: str, base_language: str
     ) -> str:
-        """Разрешить спорный ввод в сессии: 'answer' (попытка ответа) или 'question'."""
+        """Resolve ambiguous input in a session: 'answer' (an answer attempt) or 'question'."""
         ...
 
     async def answer_question(
         self, question: str, learning_language: str, base_language: str,
         context: Exercise | None = None, level: str = "A2",
     ) -> str:
-        """Ответ репетитора на вопрос ученика (строго в рамках изучения языка)."""
+        """Tutor's reply to the learner's question (strictly within language learning)."""
         ...

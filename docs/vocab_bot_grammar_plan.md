@@ -1,85 +1,85 @@
-# vocab_bot — план развития: грамматические темы и упражнения
+# vocab_bot — roadmap: grammar topics and exercises
 
-> Версия плана: расширяет ядро (`develop`) второй предметной областью — грамматикой.
-> Опирается на то, что уже построено для лексики: FSRS-лестница навыков, движок
-> сессий (`session_engine`), генерация через structured outputs, нативная проверка,
-> выбор техник (`/techniques`), i18n. Speaking из объёма по-прежнему исключён.
-
----
-
-## Принципы, из которых всё выводится
-
-1. **Грамматическая тема — такой же обучаемый элемент, как слово.** У неё своя
-   FSRS-карточка (по каждому навыку), своё `due_at`, своё дорастание. Никаких
-   вторых расписаний рядом с FSRS — переиспользуем интервальную ось целиком.
-2. **Отдельный трек, а не подмешивание в `/review`.** Лексический план держится
-   в 8–10 минут; грамматика — свой канал (`/grammar`) со своим бюджетом. Смешение
-   перегружает и размывает обе цели. (Ср. принцип «два канала» из лексического плана.)
-3. **Правило показывается, а не заучивается вслепую.** Перед дриллом — короткая
-   карточка-правило с примером (тот же приём, что M2-«знакомство» у новых слов).
-4. **Качество генерации важнее количества.** Грамматические задания легко сделать
-   неоднозначными. Каждое сгенерированное упражнение проходит валидатор
-   единственности ответа (аналог `verify_cloze`), иначе перегенерируется.
-5. **Проверка — нативная, а не буквоедская.** Переиспользуем терпимый `check_answer`
-   (принимает синонимичные формы, опечатки, регистр). При ошибке — короткое
-   объяснение правила, а не только «неверно».
-6. **Контент — часть приложения, прогресс — в БД пользователя.** Каталог тем едет
-   с кодом (как `locales.py`); в БД лежит лишь то, какие темы ученик включил и как
-   он их проходит (как слова: содержимое статично, прогресс персонален).
+> Plan version: extends the core (`develop`) with a second subject area — grammar.
+> Builds on what's already built for vocabulary: the FSRS skill ladder, the session
+> engine (`session_engine`), generation via structured outputs, native checking, the
+> technique selection (`/techniques`), i18n. Speaking is still excluded from scope.
 
 ---
 
-## Часть I. Модель данных
+## Principles everything is derived from
 
-Грамматика — **параллельная** лексике ветка: отдельные таблицы, чтобы не трогать
-`words`/`fsrs_cards` и не рисковать текущим поведением. Лестница навыков и формат
-`Exercise` переиспользуются как есть.
+1. **A grammar topic is as much a learnable item as a word.** It has its own
+   FSRS card (per skill), its own `due_at`, its own growth. No second schedules
+   alongside FSRS — we reuse the whole interval axis.
+2. **A separate track, not mixed into `/review`.** The vocabulary plan stays
+   within 8–10 minutes; grammar is its own channel (`/grammar`) with its own budget.
+   Mixing overloads and blurs both goals. (Cf. the "two channels" principle from the vocabulary plan.)
+3. **A rule is shown, not memorised blindly.** Before the drill — a short
+   rule card with an example (the same trick as M2 "introduction" for new words).
+4. **Generation quality matters more than quantity.** Grammar tasks are easy to make
+   ambiguous. Every generated exercise passes an answer-uniqueness validator
+   (an analog of `verify_cloze`), otherwise it's regenerated.
+5. **Checking is native, not pedantic.** We reuse the tolerant `check_answer`
+   (accepts synonymous forms, typos, case). On a mistake — a short
+   rule explanation, not just "incorrect."
+6. **Content is part of the app, progress is in the user's DB.** The topic catalogue rides
+   with the code (like `locales.py`); the DB holds only which topics the learner enabled
+   and how they're progressing through them (like words: content is static, progress is personal).
 
-### Каталог (в коде)
+---
 
-`src/vocab_bot/grammar_catalog.py` — статический реестр тем, по образцу `locales.py`:
+## Part I. Data model
+
+Grammar is a branch **parallel** to vocabulary: separate tables, so as not to touch
+`words`/`fsrs_cards` and not risk the current behavior. The skill ladder and the
+`Exercise` format are reused as-is.
+
+### Catalogue (in code)
+
+`src/vocab_bot/grammar_catalog.py` — a static registry of topics, modeled on `locales.py`:
 
 ```python
-# язык → список тем; ключ стабилен и не меняется (по нему живёт прогресс).
+# language → list of topics; the key is stable and doesn't change (progress lives by it).
 GRAMMAR_CATALOG = {
     "es": [
         Topic(key="ser_estar", title="Ser vs Estar", level="A2",
-              rule="Ser — постоянное/сущность; estar — состояние/место…",
+              rule="Ser — permanent/essence; estar — state/place…",
               examples=["Soy médico.", "Estoy cansado.", "La casa está aquí."]),
         Topic(key="por_para", title="Por vs Para", level="B1", rule="…", examples=[...]),
         Topic(key="preterito_imperfecto", title="Pretérito vs Imperfecto", level="B1", …),
-        Topic(key="subjuntivo_triggers", title="Триггеры субхунтива", level="B1", …),
-        Topic(key="gender_agreement", title="Согласование рода/числа", level="A1", …),
-        Topic(key="clitic_pronouns", title="Местоимения-клитики", level="A2", …),
-        # …6–8 тем на MVP
+        Topic(key="subjuntivo_triggers", title="Subjunctive triggers", level="B1", …),
+        Topic(key="gender_agreement", title="Gender/number agreement", level="A1", …),
+        Topic(key="clitic_pronouns", title="Clitic pronouns", level="A2", …),
+        # …6–8 topics for the MVP
     ],
-    # en/fr/de/zh — на поздних этапах
+    # en/fr/de/zh — in later stages
 }
 ```
 
-### Таблицы (в БД)
+### Tables (in the DB)
 
 ```sql
--- Включённые учеником темы + их «мета» (снимок из каталога на момент включения).
+-- Topics enabled by the learner + their "meta" (a snapshot from the catalogue at enable time).
 CREATE TABLE grammar_topics (
     id          INTEGER PRIMARY KEY,
     user_id     INTEGER NOT NULL,
-    language    TEXT    NOT NULL,          -- изучаемый язык
-    key         TEXT    NOT NULL,          -- стабильный ключ темы из каталога
+    language    TEXT    NOT NULL,          -- the learning language
+    key         TEXT    NOT NULL,          -- the stable topic key from the catalogue
     title       TEXT    NOT NULL,
     level       TEXT    NOT NULL DEFAULT 'A2',
-    rule        TEXT    NOT NULL DEFAULT '',   -- краткое правило (для карточки-знакомства)
-    examples    TEXT    NOT NULL DEFAULT '[]', -- JSON: примеры
+    rule        TEXT    NOT NULL DEFAULT '',   -- a short rule (for the introduction card)
+    examples    TEXT    NOT NULL DEFAULT '[]', -- JSON: examples
     created_at  TEXT    NOT NULL,
     enabled     INTEGER NOT NULL DEFAULT 1,
     UNIQUE(user_id, language, key)
 );
 
--- FSRS-карточка на каждый навык темы — зеркалит структуру fsrs_cards для слов.
+-- An FSRS card per topic skill — mirrors the fsrs_cards structure for words.
 CREATE TABLE grammar_cards (
     topic_id      INTEGER NOT NULL,
     skill         TEXT    NOT NULL,        -- recognition|production|context|immersion
-    card          TEXT    NOT NULL,        -- JSON py-fsrs
+    card          TEXT    NOT NULL,        -- py-fsrs JSON
     due_at        TEXT    NOT NULL,
     interval_days REAL    NOT NULL DEFAULT 0,
     stability     REAL    NOT NULL DEFAULT 0,
@@ -90,16 +90,16 @@ CREATE TABLE grammar_cards (
     PRIMARY KEY (topic_id, skill)
 );
 
--- Кэш сгенерированных упражнений (как exercise_cache): прогрев + переиспользование.
+-- A cache of generated exercises (like exercise_cache): warm-up + reuse.
 CREATE TABLE grammar_exercise_cache (
     topic_id   INTEGER NOT NULL,
     skill      TEXT    NOT NULL,
-    payload    TEXT    NOT NULL,           -- JSON Exercise (prompt/expected/meta)
+    payload    TEXT    NOT NULL,           -- Exercise JSON (prompt/expected/meta)
     uses_left  INTEGER NOT NULL DEFAULT 3,
     created_at TEXT    NOT NULL
 );
 
--- Журнал ответов (как review_log) — источник статистики по грамматике.
+-- Answer log (like review_log) — the source of grammar statistics.
 CREATE TABLE grammar_log (
     topic_id    INTEGER NOT NULL,
     answered_at TEXT    NOT NULL,
@@ -110,160 +110,160 @@ CREATE TABLE grammar_log (
 );
 ```
 
-**Почему параллельные таблицы, а не общий `fsrs_cards`.** MVP не трогает
-лексику — меньше риск и миграций. Долгосрочно (этап G-унификация) `fsrs_cards`
-можно обобщить до `(item_type, item_id, skill)`, а движок — до протокола `Item`
-(kind = `word` | `grammar`). Пока хватает тонкого адаптера.
+**Why parallel tables rather than a shared `fsrs_cards`.** The MVP doesn't touch
+vocabulary — less risk and fewer migrations. Long-term (the G-unification stage) `fsrs_cards`
+can be generalised to `(item_type, item_id, skill)`, and the engine to an `Item`
+protocol (kind = `word` | `grammar`). For now a thin adapter is enough.
 
 ---
 
-## Часть II. Лестница навыков для грамматики
+## Part II. The skill ladder for grammar
 
-Та же лестница `recognition → production → context → immersion` и те же пороги
-дорастания (`SKILL_GRADUATE_AT`, посев `prev*0.3`), но с грамматическим смыслом:
+The same ladder `recognition → production → context → immersion` and the same growth
+thresholds (`SKILL_GRADUATE_AT`, seeding `prev*0.3`), but with a grammatical meaning:
 
-| Навык | Что делает ученик | Тип задания | Проверка |
+| Skill | What the learner does | Task type | Check |
 |---|---|---|---|
-| **recognition** | выбрать верную форму | множественный выбор (ser/estar) | точное/по индексу, без LLM |
-| **production** | поставить форму в предложении | fill-blank (одно предложение) | `check_answer` (нативная) |
-| **context** | та же форма в коротком абзаце | fill-blank в контексте | `check_answer` |
-| **immersion** | трансформация/свободная продукция | «перепиши в прошедшем», ответь по правилу | LLM-грейдинг + объяснение |
+| **recognition** | pick the correct form | multiple choice (ser/estar) | exact/by index, no LLM |
+| **production** | put the form into a sentence | fill-blank (one sentence) | `check_answer` (native) |
+| **context** | the same form in a short paragraph | fill-blank in context | `check_answer` |
+| **immersion** | transformation/free production | "rewrite in the past," answer by the rule | LLM grading + explanation |
 
-`/techniques` действует и здесь: ученик выбирает подмножество навыков (тот же
-чекбокс-UI), дорастание уважает выбор (уже реализовано через `skills_for`).
+`/techniques` applies here too: the learner picks a subset of skills (the same
+checkbox UI), and growth respects the choice (already implemented via `skills_for`).
 
 ---
 
-## Часть III. Генерация и валидация упражнений
+## Part III. Exercise generation and validation
 
-Новый метод провайдера (structured output, как у лексики):
+A new provider method (structured output, like for vocabulary):
 
 ```python
 async def generate_grammar_exercise(
     topic: Topic, skill: str, level: str, base_language: str,
-    seed_words: list[Word] | None = None,   # синергия (см. Часть VI)
+    seed_words: list[Word] | None = None,   # synergy (see Part VI)
 ) -> Exercise: ...
 ```
 
-Возвращает `Exercise`:
-- `prompt` — предложение с `___` (или инструкция «перепиши…»);
-- `expected` — верная форма/ответ (для recognition — плюс `meta["options"]`);
-- `meta` — `{"explanation": <короткое правило именно для этого случая>,
-  "translation": <перевод предложения>, "distractors": [...]}`.
+Returns an `Exercise`:
+- `prompt` — a sentence with `___` (or a "rewrite…" instruction);
+- `expected` — the correct form/answer (for recognition — plus `meta["options"]`);
+- `meta` — `{"explanation": <a short rule for this exact case>,
+  "translation": <the sentence's translation>, "distractors": [...]}`.
 
-**Валидатор (обязателен с самого начала)** — аналог `verify_cloze`:
+**A validator (mandatory from the very start)** — an analog of `verify_cloze`:
 
 ```python
 async def verify_grammar_exercise(topic, exercise, base_language) -> bool:
-    # «Единственен ли верный ответ? Нет ли второй допустимой формы?
-    #  Соответствует ли ответ теме?» → да/нет. Нет — генерируем заново (до N раз).
+    # "Is the correct answer unique? Is there a second acceptable form?
+    #  Does the answer match the topic?" → yes/no. No — regenerate (up to N times).
 ```
 
-Это ключ к тому, чтобы бот не был «строгим невпопад»: не выпускаем в сессию
-задание, где корректны два варианта.
+This is the key to keeping the bot from being "strict at the wrong moment": we don't
+release into a session a task where two variants are correct.
 
-**Холодный путь.** Ночная батч-предгенерация (`scheduler.tick`) прогревает
-`grammar_exercise_cache` для тем из дневного грамма-плана — как уже делается для
-контекстных cloze. Модель — дешёвая (`OPENAI_MODEL_PREGEN`).
+**Cold path.** A nightly batch pre-generation (`scheduler.tick`) warms up
+`grammar_exercise_cache` for the topics of the daily grammar plan — as is already done for
+context clozes. The model is cheap (`OPENAI_MODEL_PREGEN`).
 
 ---
 
-## Часть IV. Учебная петля
+## Part IV. The learning loop
 
-Петля — **та же**, что у лексики (M1: «не ответил → показали правило → закрепил»),
-переиспользуется через `session_engine`. Отличия только в наполнении карточек.
+The loop is **the same** as for vocabulary (M1: "didn't answer → showed the rule →
+consolidated"), reused via `session_engine`. The only differences are in the card content.
 
 ```
-карточка-правило (для новой темы, FSRS не пишется — знакомство)
+rule card (for a new topic, FSRS not written — introduction)
         ▼
-вопрос (задание по навыку)
-  ├── верно            → закрыто, FSRS good/easy (по латентности)
-  ├── неверно ─────────┐
-  └── сдался/тайм-аут ──┤
+question (a task by skill)
+  ├── correct         → closed, FSRS good/easy (by latency)
+  ├── incorrect ───────┐
+  └── gave up/timeout ──┤
                        ▼
-             REVEAL: верная форма + краткое объяснение правила
+             REVEAL: the correct form + a short rule explanation
                        ▼
-        шаг закрепления: набери верную форму
+        consolidation step: type the correct form
                        ▼
-             возврат в очередь через 4–6 карточек
+             requeue after 4–6 cards
 ```
 
-Реализация: движок делаем generic по «элементу». Минимальный путь для MVP —
-`GrammarEngine`, повторяющий `SessionEngine`, но работающий с `grammar_*`
-таблицами и `generate_grammar_exercise`; общие чистые функции (`derive_grade`,
-`consolidation_ok`, лестница, `skills_for`) переиспользуются напрямую. На этапе
-унификации — один движок с адаптером хранилища.
+Implementation: we make the engine generic over the "item." The minimal path for the MVP
+is a `GrammarEngine` mirroring `SessionEngine` but working with the `grammar_*`
+tables and `generate_grammar_exercise`; the shared pure functions (`derive_grade`,
+`consolidation_ok`, the ladder, `skills_for`) are reused directly. At the unification stage
+— a single engine with a storage adapter.
 
 ---
 
-## Часть V. Интеграция в приложение
+## Part V. Integration into the app
 
-- **`/grammar`** — отдельная команда: список тем (☑️ включить/выключить), запуск
-  дневной грамма-сессии. По образцу `/groups`/`/techniques`.
-- **Отдельный дневной бюджет** `grammar_daily_limit` (по умолчанию скромный, напр.
-  6–10 карточек), чтобы не конкурировать с `/review`.
-- **Каталог → включение.** Включение темы создаёт строку в `grammar_topics` +
-  recognition-карточку (`due` сразу), дальше — обычное дорастание.
-- **Статистика.** `/stats`-подобная сводка по грамматике из `grammar_log`
-  (по темам: узнано/в работе/закреплено, как для слов).
-- **HTTP-API** (этап G4): `/users/{id}/grammar/topics`, `/grammar/session/*` —
-  переиспользуют обобщённый движок; фронт (в т.ч. iOS) получает грамматику тем же
-  контрактом, что и лексику.
-- **i18n.** Правила/объяснения — на `base_language`; UI — через существующий `t()`.
-
----
-
-## Часть VI. Синергия с лексикой (дифференциатор)
-
-Killer-фича, ради которой всё интереснее Quizlet: генерировать грамматические
-дриллы **на словах, которые ученик как раз учит**. `generate_grammar_exercise`
-получает `seed_words` (несколько due/learning слов профиля), и предложение с
-пропуском одновременно закрепляет и правило, и лексику. Не пишем FSRS слова
-дважды (грамма-сессия ведёт только грамма-карточки), но лексика «крутится» в
-знакомом контексте — чистый рециклинг.
+- **`/grammar`** — a separate command: a list of topics (☑️ enable/disable), starting a
+  daily grammar session. Modeled on `/groups`/`/techniques`.
+- **A separate daily budget** `grammar_daily_limit` (modest by default, e.g.
+  6–10 cards), so as not to compete with `/review`.
+- **Catalogue → enabling.** Enabling a topic creates a row in `grammar_topics` +
+  a recognition card (`due` immediately), then — the usual growth.
+- **Statistics.** A `/stats`-like grammar summary from `grammar_log`
+  (per topic: recognized/in progress/consolidated, as for words).
+- **HTTP API** (stage G4): `/users/{id}/grammar/topics`, `/grammar/session/*` —
+  reuse the generalised engine; the frontend (including iOS) gets grammar via the same
+  contract as vocabulary.
+- **i18n.** Rules/explanations — in `base_language`; the UI — via the existing `t()`.
 
 ---
 
-## Часть VII. Этапы
+## Part VI. Synergy with vocabulary (the differentiator)
 
-- **G1 — фундамент.** Таблицы + каталог ES (6–8 тем) + карточки-правила +
-  recognition (множественный выбор) + FSRS + `/grammar` + включение тем.
-  Минимальный рабочий цикл на одном навыке.
-- **G2 — производство и контекст.** Навыки production/context (fill-form),
-  лестница + `/techniques`, **валидатор генерации**, кэш + ночной прогрев.
-- **G3 — погружение.** Immersion: трансформация/свободная продукция с
-  LLM-грейдингом и объяснением правила при ошибке.
-- **G4 — API.** Обобщить движок до `Item`-протокола; грамма-эндпоинты HTTP,
-  статистика по грамматике.
-- **G5 — синергия.** Дриллы на словах ученика (`seed_words`), рециклинг.
-- **G6 — масштаб языков.** Каталоги en/fr/de/zh, i18n правил, темы по уровням.
-
-Рекомендация: остановиться на **G1–G3** как на самодостаточном продукте, дальше —
-по интересу.
+The killer feature that makes it all more interesting than Quizlet: generating grammar
+drills **on the words the learner is currently studying**. `generate_grammar_exercise`
+receives `seed_words` (several due/learning words from the profile), and the fill-blank
+sentence simultaneously reinforces both the rule and the vocabulary. We don't write the
+word's FSRS twice (a grammar session drives only grammar cards), but the vocabulary
+"circulates" in a familiar context — pure recycling.
 
 ---
 
-## Часть VIII. Что переиспользуется / что новое
+## Part VII. Stages
 
-| Переиспользуется как есть | Новое |
+- **G1 — foundation.** Tables + the ES catalogue (6–8 topics) + rule cards +
+  recognition (multiple choice) + FSRS + `/grammar` + enabling topics.
+  A minimal working cycle on a single skill.
+- **G2 — production and context.** The production/context skills (fill-form),
+  the ladder + `/techniques`, **the generation validator**, cache + nightly warm-up.
+- **G3 — immersion.** Immersion: transformation/free production with
+  LLM grading and a rule explanation on a mistake.
+- **G4 — API.** Generalise the engine to an `Item` protocol; grammar HTTP endpoints,
+  grammar statistics.
+- **G5 — synergy.** Drills on the learner's words (`seed_words`), recycling.
+- **G6 — language scale.** en/fr/de/zh catalogues, i18n of rules, topics by level.
+
+Recommendation: stop at **G1–G3** as a self-sufficient product, and go further by
+interest.
+
+---
+
+## Part VIII. What's reused / what's new
+
+| Reused as-is | New |
 |---|---|
-| FSRS (`srs`), пороги, посев дорастания | Таблицы `grammar_*` |
-| Лестница навыков, `skills_for`, `/techniques` | Каталог тем (`grammar_catalog.py`) |
-| Петля сессии (M1 reveal/закрепление) | `generate_grammar_exercise` + `verify_grammar_exercise` |
-| `derive_grade` (латентность), нативный `check_answer` | `GrammarEngine`/адаптер хранилища |
-| Ночная батч-предгенерация, кэш-паттерн | Команда `/grammar` + бюджет |
-| i18n (`t`), structured outputs | Обобщение движка до `Item` (G4) |
+| FSRS (`srs`), thresholds, growth seeding | The `grammar_*` tables |
+| The skill ladder, `skills_for`, `/techniques` | The topic catalogue (`grammar_catalog.py`) |
+| The session loop (M1 reveal/consolidation) | `generate_grammar_exercise` + `verify_grammar_exercise` |
+| `derive_grade` (latency), the native `check_answer` | `GrammarEngine`/storage adapter |
+| Nightly batch pre-generation, the cache pattern | The `/grammar` command + budget |
+| i18n (`t`), structured outputs | Generalising the engine to `Item` (G4) |
 
 ---
 
-## Риски и как их гасим
+## Risks and how we mitigate them
 
-1. **Контент-курирование** — самое трудозатратное. Гасим: MVP на одном языке и
-   6–8 темах; остальное — по мере интереса.
-2. **Неоднозначные задания** — валидатор единственности ответа с первого этапа;
-   без прохождения валидатора упражнение в сессию не идёт.
-3. **Scope creep / перегруз плана** — грамматика отдельным треком и бюджетом,
-   не подмешиваем в `/review`.
-4. **Стоимость LLM** — recognition без LLM (точное сравнение), production/context
-   из кэша (ночной прогрев дешёвой моделью), LLM-грейдинг только на immersion.
+1. **Content curation** — the most labor-intensive. Mitigation: an MVP on one language and
+   6–8 topics; the rest as interest grows.
+2. **Ambiguous tasks** — an answer-uniqueness validator from the first stage;
+   without passing the validator an exercise doesn't go into a session.
+3. **Scope creep / plan overload** — grammar as a separate track and budget,
+   not mixed into `/review`.
+4. **LLM cost** — recognition without an LLM (exact comparison), production/context
+   from the cache (nightly warm-up with a cheap model), LLM grading only on immersion.
 ```

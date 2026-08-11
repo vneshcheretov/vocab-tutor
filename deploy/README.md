@@ -1,37 +1,37 @@
-# Деплой
+# Deployment
 
-Приложение не знает, как его деплоят — способ выбирается снаружи. Секреты всегда
-в `.env` (в `.gitignore`, в образ/репозиторий не попадают).
+The app doesn't know how it's deployed — the method is chosen from the outside. Secrets always
+live in `.env` (in `.gitignore`; they never end up in the image/repository).
 
-## Портируемо (рекомендуется) — Docker
+## Portable (recommended) — Docker
 
 ```bash
-cp .env.example .env && nano .env      # токены + OPENAI_API_KEY + модели
+cp .env.example .env && nano .env      # tokens + OPENAI_API_KEY + models
 docker compose build
-docker compose up -d                   # поднимет бота и HTTP-API
+docker compose up -d                   # brings up the bot and the HTTP API
 ```
 
-- `bot` — Telegram-бот (long polling).
-- `api` — HTTP-API (FastAPI) на `:8000`, документация на `/docs`.
-- `redis` — хранилище состояния учебных сессий API (`/session/*`). Без него
-  (`REDIS_URL` пуст) сессии живут in-memory — ок для одного воркера, но не
-  переживают рестарт и не масштабируются.
-- Оба процесса используют один образ и один volume `vocab-data` (SQLite). Для реальной
-  многопользовательской нагрузки замените SQLite на Postgres (одновременная запись
-  из двух процессов в один SQLite-файл сериализуется и может упираться в блокировки).
+- `bot` — the Telegram bot (long polling).
+- `api` — the HTTP API (FastAPI) on `:8000`, docs at `/docs`.
+- `redis` — state store for the API's learning sessions (`/session/*`). Without it
+  (`REDIS_URL` empty) sessions live in-memory — fine for a single worker, but they don't
+  survive a restart and don't scale.
+- Both processes use one image and one `vocab-data` volume (SQLite). For real
+  multi-user load, replace SQLite with Postgres (concurrent writes from two
+  processes into a single SQLite file are serialised and can hit locks).
 
-Аутентификация API: `POST /auth/token` (тело `{user_id, password}`, пароль =
-`BOT_PASSWORD`) → `access_token`; дальше заголовок `Authorization: Bearer <token>`.
-Подпись токенов — `AUTH_SECRET` (по умолчанию производный от `BOT_PASSWORD`).
+API authentication: `POST /auth/token` (body `{user_id, password}`, password =
+`BOT_PASSWORD`) → `access_token`; then the `Authorization: Bearer <token>` header.
+Tokens are signed with `AUTH_SECRET` (by default derived from `BOT_PASSWORD`).
 
-Только API: `uvicorn vocab_bot.api:create_default_app --factory`.
+API only: `uvicorn vocab_bot.api:create_default_app --factory`.
 
-## Bare-metal VPS (пример) — systemd + timers
+## Bare-metal VPS (example) — systemd + timers
 
-Юниты в этой папке — шаблоны (пути `/opt/vocab_bot` — конвенция, секретов нет):
+The units in this folder are templates (the `/opt/vocab_bot` paths are a convention, no secrets):
 
-- `vocab-bot.service` — бот (polling) через `run.sh`.
-- `vocab-backup.service` + `vocab-backup.timer` — ежедневный бэкап SQLite (`scripts/backup.sh`).
+- `vocab-bot.service` — the bot (polling) via `run.sh`.
+- `vocab-backup.service` + `vocab-backup.timer` — a daily SQLite backup (`scripts/backup.sh`).
 
 ```bash
 sudo cp deploy/vocab-bot.service deploy/vocab-backup.* /etc/systemd/system/
@@ -39,5 +39,5 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now vocab-bot.service vocab-backup.timer
 ```
 
-Личный флоу выката на конкретный сервер (rsync + restart) держится в `deploy.sh`
-вне репозитория (в `.gitignore`) — host-специфика отделена от кода.
+The personal rollout flow for a specific server (rsync + restart) is kept in `deploy.sh`
+outside the repository (in `.gitignore`) — host specifics are separated from the code.

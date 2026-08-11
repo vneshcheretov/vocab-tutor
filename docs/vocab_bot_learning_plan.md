@@ -1,369 +1,366 @@
-# vocab_bot — план развития учебной части
+# vocab_bot — learning-side roadmap
 
-> Версия плана: объединяет разбор текущего кода (`develop`), идеи из документа
-> про долгосрочное удержание и требование «показывать слово сразу, если ученик
-> его не назвал». Speaking из объёма исключён.
-
----
-
-## Принципы, из которых всё выводится
-
-1. **Два канала, а не один.** План (`/review`) — дорогой, точный, пишет в FSRS,
-   держится в пределах 8–10 минут. Рециклинг — дешёвый, контекстный, не трогает
-   расписание, живёт в тренировках. Не смешивать.
-2. **Ось прогрессии — `stability` карточки, а не календарь и не номер попытки.**
-   Никаких вторых расписаний рядом с FSRS.
-3. **Провал — это не наказание, а повод для качественного показа.** Барахтанье
-   не помогает запоминанию; помогает быстрое предъявление ответа плюс повторная
-   проверка позже.
-4. **Ось прогресса существует только если за ней стоит поток реальных событий.**
-   Ничего не рисуем «на глаз».
+> Plan version: combines a review of the current code (`develop`), ideas from the
+> document on long-term retention, and the requirement to "show the word immediately
+> if the learner didn't name it." Speaking is excluded from scope.
 
 ---
 
-## Часть I. Ядро: изменения в плане повторений
+## Principles everything is derived from
 
-### M1. Петля «не назвал → показали → ввёл» (главное изменение)
+1. **Two channels, not one.** The plan (`/review`) is expensive, precise, writes to
+   FSRS, and stays within 8–10 minutes. Recycling is cheap, contextual, doesn't touch
+   the schedule, and lives in practice. Don't mix them.
+2. **The axis of progression is the card's `stability`, not the calendar or the attempt
+   number.** No second schedules alongside FSRS.
+3. **A failure isn't a punishment but an occasion for a quality showing.** Floundering
+   doesn't help memory; quickly presenting the answer plus re-testing later does.
+4. **A progress axis exists only if a stream of real events stands behind it.** We don't
+   draw anything "by eye."
 
-Заменяет текущую логику «ждём ответа или команды `skip`».
+---
 
-**Состояния показа карточки:**
+## Part I. Core: changes to the review plan
+
+### M1. The "didn't name it → showed it → typed it" loop (the main change)
+
+Replaces the current "wait for an answer or a `skip` command" logic.
+
+**Card display states:**
 
 ```
-вопрос
-  ├── верный ответ  → закрыто, FSRS: good/easy (см. M3)
-  ├── неверный ответ ─────────────┐
-  └── молчание T_reveal сек ──────┤
+question
+  ├── correct answer  → closed, FSRS: good/easy (see M3)
+  ├── wrong answer ───────────────┐
+  └── silence T_reveal sec ───────┤
                                   ▼
-                          REVEAL: слово + пример
+                          REVEAL: word + example
                                   ▼
-                    шаг закрепления: «набери слово»
+                    consolidation step: "type the word"
                                   ▼
-                 возврат в очередь через 4–6 карточек
+                 requeue after 4–6 cards
                                   ▼
-                      повтор другим типом → закрыто
+                      re-ask with a different type → closed
 ```
 
-**Детали:**
+**Details:**
 
-- `T_reveal` — адаптивный: `median(латентность верных ответов пользователя) * 2.5`,
-  зажатый в диапазон 8–20 сек. До накопления статистики — 12 сек.
-- **Первый неверный ответ → reveal сразу**, без «попробуй ещё раз». Второй заход
-  вслепую почти ничего не даёт, а раздражает.
-- **REVEAL показывает не голое слово, а пару + контекст:** само слово, перевод,
-  предложение с уже заполненным пропуском. Это study trial, ради которого всё
-  и затевается.
-- **Шаг закрепления — набрать слово вручную** (не кнопка «понятно»). Копирование
-  по буквам даёт орфографическое кодирование и гарантирует, что ученик прочёл.
-  Проверка мягкая: совпало с точностью до диакритики — идём дальше.
-- **Возврат в очередь через 4–6 карточек**, не следующим вопросом (иначе это
-  проверка рабочей памяти, а не извлечение). При повторе — **то же самое
-  предложение**, что и в reveal; новый контекст даём на следующий день.
-- Тип при повторе — другой: провалил `recognition` → переспрашиваем
-  `production`, провалил cloze → простой перевод.
-- `MAX_RETRIES` снижаем 3 → **2**: теперь каждый провал сопровождается
-  полноценным показом, третий заход избыточен.
-- **FSRS по-прежнему пишется один раз за сессию, по первой попытке.** Reveal
-  (по молчанию или по ошибке) = `again`.
-- Если ответ пришёл уже после reveal — обрабатываем нормально, но выше `hard`
-  не поднимаем.
+- `T_reveal` is adaptive: `median(latency of the user's correct answers) * 2.5`,
+  clamped to the 8–20 sec range. Until statistics accumulate — 12 sec.
+- **The first wrong answer → reveal immediately**, no "try again." A second blind
+  attempt gives almost nothing and just annoys.
+- **REVEAL shows not a bare word but a pair + context:** the word itself, the
+  translation, the sentence with the blank already filled. This is the study trial the
+  whole thing is for.
+- **The consolidation step is typing the word by hand** (not a "got it" button). Copying
+  letter by letter gives orthographic encoding and guarantees the learner read it. The
+  check is lenient: a match up to diacritics — move on.
+- **Requeue after 4–6 cards**, not as the next question (otherwise it's a working-memory
+  test, not retrieval). On the re-ask — **the same sentence** as in the reveal; a new
+  context is given the next day.
+- The type on the re-ask is different: failed `recognition` → we re-ask
+  `production`, failed a cloze → a simple translation.
+- We lower `MAX_RETRIES` 3 → **2**: now every failure is accompanied by a full showing,
+  so a third attempt is redundant.
+- **FSRS is still written once per session, on the first attempt.** A reveal (on silence
+  or on a mistake) = `again`.
+- If the answer arrives after the reveal — we process it normally, but don't raise above
+  `hard`.
 
-### M2. Первое знакомство со словом — не тест
+### M2. The first encounter with a word — not a test
 
-Сейчас новое слово сразу спрашивается. Для A1–A2 это гарантированный `again` на
-ровном месте.
+Right now a new word is asked immediately. For A1–A2 that's a guaranteed `again` out of
+nowhere.
 
-Первый показ нового слова = карточка-знакомство: слово, перевод, эмодзи,
-предложение-пример, затем сразу набор слова. FSRS-рейтинг с этого показа **не
-пишется** (карточка создаётся в состоянии new, `due = завтра`). Реальная проверка
-— на следующий день, и к ней ученик приходит уже видевшим слово.
+The first showing of a new word = an introduction card: the word, translation, emoji,
+an example sentence, then straight to typing the word. The FSRS rating from this showing
+is **not written** (the card is created in the new state, `due = tomorrow`). The real
+test is the next day, and the learner comes to it having already seen the word.
 
-### M3. Раздельные FSRS-карточки по направлениям
+### M3. Separate FSRS cards per direction
 
-`fsrs_card` JSON в `words` → таблица `fsrs_cards (word_id, direction) → card`.
+The `fsrs_card` JSON in `words` → a table `fsrs_cards (word_id, direction) → card`.
 
-Направления как самостоятельные навыки: `recognition`, `production`, `context`
-(cloze), `listening` (позже, если делаем TTS). Слово, зрелое в узнавании, в
-производстве стартует почти с нуля — сейчас оба навыка пишутся в одно
-`stability`, и интервалы неизбежно поедут.
+Directions as standalone skills: `recognition`, `production`, `context`
+(cloze), `listening` (later, if we do TTS). A word mature in recognition starts almost
+from scratch in production — right now both skills are written into one `stability`, and
+the intervals inevitably drift.
 
-**Открытие нового направления:** когда `stability` предыдущего переваливает порог,
-создаётся карточка следующего с посевом `stability = prev_stability * 0.3`, а не
-с нуля.
+**Opening a new direction:** when the previous one's `stability` crosses a threshold, a
+card for the next one is created seeded with `stability = prev_stability * 0.3`, not from
+zero.
 
-**Лестница (`exercise_type_for(card, level)`):**
+**Ladder (`exercise_type_for(card, level)`):**
 
-| Состояние | Что показываем |
+| State | What we show |
 |---|---|
-| новое | знакомство (M2) |
-| `recognition`, stability < 2 дн. | `translate` ин.→рус. |
-| `production`, stability 2–10 дн. | `translate` рус.→ин. |
-| `context`, stability 10–21 дн. | `fill_blank` |
-| зрелое, > 21 дн. | immersion + уходит в рециклинг (Часть II) |
+| new | introduction (M2) |
+| `recognition`, stability < 2 days | `translate` foreign→native |
+| `production`, stability 2–10 days | `translate` native→foreign |
+| `context`, stability 10–21 days | `fill_blank` |
+| mature, > 21 days | immersion + moves into recycling (Part II) |
 
-`/mode` остаётся, но меняет смысл: это **потолок** («не поднимай меня выше
-production»), а не фиксированный режим.
+`/mode` stays but changes meaning: it's a **ceiling** ("don't push me above
+production"), not a fixed mode.
 
-Миграция: существующие `fsrs_card` переезжают в строку с текущим направлением
-пользователя, остальные направления создаются лениво.
+Migration: existing `fsrs_card`s move into the row with the user's current direction, the
+other directions are created lazily.
 
-### M4. Рейтинг FSRS — не целиком на LLM
+### M4. The FSRS rating — not entirely from the LLM
 
-LLM отвечает на вопрос «правильно ли», FSRS спрашивает «насколько трудно было
-вспомнить». Это разные оси, и смешивать их не надо.
+The LLM answers the question "is it correct," FSRS asks "how hard was it to recall."
+These are different axes and shouldn't be mixed.
 
-- LLM → бинарно: `again` / не-`again`. Промпт короче, ответ стабильнее.
-- `hard` / `good` / `easy` → выводим из латентности (перцентили самого
-  пользователя), факта открытия спойлера, наличия опечатки, факта reveal.
+- LLM → binary: `again` / not-`again`. A shorter prompt, a steadier answer.
+- `hard` / `good` / `easy` → derived from latency (the user's own percentiles), whether a
+  spoiler was opened, the presence of a typo, and the fact of a reveal.
 
-### M5. Верификация cloze на пред-генерации
+### M5. Cloze verification at pre-generation
 
-«Контекст однозначно подсказывает слово» — сейчас это пожелание в промпте.
-Проверяем один дешёвым вызовом на холодном пути (`scheduler`, кэш всё равно
-недогружен): дать модели предложение с `___` **без целевого слова** и попросить
-заполнить. Совпало или синоним → годно. Нет → регенерируем. Заодно ловятся
-утечки однокоренных рядом с пропуском.
+"The context unambiguously implies the word" — right now that's a wish in the prompt. We
+check it with one cheap call on the cold path (`scheduler`, the cache is underfilled
+anyway): give the model a sentence with `___` **without the target word** and ask it to
+fill it. A match or a synonym → good. No → regenerate. This also catches cognates
+"leaking" near the blank.
 
-### M6. Мелкое, но дешёвое
+### M6. Small but cheap
 
-- Перевод предложения при cloze — **под спойлер**, а не открытым текстом.
-- Использовать `Word.example` как опору при генерации контекста, если он есть.
-- Логировать каждый неверный свободный ответ: `(word_id, user_answer, verdict,
-  latency)`. Это сырьё для M7 и Части II — сейчас оно просто выбрасывается.
+- The sentence translation for a cloze goes **under a spoiler**, not in the open.
+- Use `Word.example` as a basis when generating the context, if it exists.
+- Log every wrong free-form answer: `(word_id, user_answer, verdict,
+  latency)`. This is raw material for M7 and Part II — right now it's simply discarded.
 
-### M7. Дистракторы квиза из реальных путаниц
+### M7. Quiz distractors from real confusions
 
-Случайные дистракторы заменяем на: сначала слова, которые ученик реально давал
-как неверные ответы на это слово (из лога M6), добор — из той же LLM-группы.
+Random distractors are replaced with: first, words the learner actually gave as wrong
+answers to this word (from the M6 log), topped up from the same LLM group.
 
 ---
 
-## Часть II. Второй слой: рециклинг без записи в FSRS
+## Part II. The second layer: recycling without writing to FSRS
 
-Всё ниже живёт в `/groups`-канале и **не трогает расписание**. Ежедневно — не
-больше одной активности, по кнопке, а не принудительно.
+Everything below lives in the `/groups` channel and **doesn't touch the schedule**. Daily
+— at most one activity, on a button, not forced.
 
-### R1. Генеративный текст на пачку слов *(самое ценное здесь)*
+### R1. Generative text over a batch of words *(the most valuable thing here)*
 
-Берём 8–10 слов с близким `due_at` из одной-двух групп, генерируем связный текст
-на 120–150 слов по уровню CEFR, где они встречаются естественно, плюс 2–3 вопроса
-на понимание.
+We take 8–10 words with a close `due_at` from one or two groups, generate a coherent
+120–150-word text at the CEFR level where they occur naturally, plus 2–3 comprehension
+questions.
 
-Одна генерация обслуживает десять слов и даёт **повторную встречу вместо
-повторного допроса** — ровно то, чего не могут Anki и Quizlet. Весь пайплайн под
-это уже собран: генератор, кэш, уровень, группы.
+One generation serves ten words and gives a **re-encounter instead of a re-interrogation**
+— exactly what Anki and Quizlet can't. The whole pipeline for this is already assembled:
+the generator, the cache, the level, the groups.
 
-### R2. Контрастные задания
+### R2. Contrastive tasks
 
-«Что естественнее?» на паре близких вариантов. Наполнение зависит от языка и
-уровня, а не универсальное:
+"Which is more natural?" over a pair of close variants. The content depends on the
+language and level, it's not universal:
 
-- **испанский A1–A2:** род существительных, ser/estar, предлоги, базовые
-  коллокации (`tener hambre`, `hacer una pregunta`);
-- **английский Upper-Int:** синонимические ряды и коллокации
+- **Spanish A1–A2:** noun gender, ser/estar, prepositions, basic collocations
+  (`tener hambre`, `hacer una pregunta`);
+- **English Upper-Int:** synonym sets and collocations
   (`increase / boost / enhance sales`).
 
-Источник пар — в первую очередь лог путаниц (M6), во вторую — LLM по группе.
+The source of pairs is first the confusion log (M6), second an LLM by group.
 
-### R3. Чат-режим с репетитором + миссии на слово
+### R3. Chat mode with the tutor + per-word missions
 
-Свободный диалог **текстом** внутри бота (intent-роутер уже есть). Поверх него —
-миссия: 3–5 активных слов, вхождения проверяются по леммам в сообщениях
-пользователя, засчитываются автоматически.
+Free **text** dialogue inside the bot (the intent router already exists). On top of it —
+a mission: 3–5 active words, occurrences checked by lemmas in the user's messages,
+credited automatically.
 
-Без чат-режима миссии неверифицируемы, поэтому только в этом порядке.
+Without chat mode the missions are unverifiable, so only in this order.
 
-### R4. Профиль слова
+### R4. Word profile
 
-Не новая сущность — визуализация карточек из M3: полоски по направлениям
-(узнавание / производство / контекст), где длина = `stability`. Осей ровно
-столько, сколько реально измеряется.
-
----
-
-## Что сознательно не делаем
-
-- **Ghost reviews** — дублируют FSRS и портят его калибровку. Если хочется, чтобы
-  старые слова возвращались чаще, это одна ручка `desired_retention` (0.9 → 0.93).
-- **Календарный «word lifetime»** (Day 3 / Day 7 / Day 21…) — конкурирующее
-  второе расписание. Прогрессия правильная, ось неправильная: берём `stability`
-  (M3).
-- **Speaking и голосовой ввод** — вне объёма.
-- **Профиль из семи шкал** с «natural usage 30%» — нечем наполнить, это
-  нарисованный дашборд.
-- *Открытый вопрос:* аудирование (TTS + аудио-cloze) — это **не** speaking, а
-  отдельный навык восприятия, который сейчас не тренируется вообще. Если под
-  «speaking не нужен» имелся в виду голос вообще — вычёркиваем и это.
+Not a new entity — a visualization of the M3 cards: bars per direction
+(recognition / production / context) where the length = `stability`. Exactly as many axes
+as are actually measured.
 
 ---
 
-## Порядок работ
+## What we deliberately don't do
 
-| Этап | Содержание | Объём |
+- **Ghost reviews** — they duplicate FSRS and ruin its calibration. If you want old words
+  to come back more often, that's one knob, `desired_retention` (0.9 → 0.93).
+- **A calendar "word lifetime"** (Day 3 / Day 7 / Day 21…) — a competing second schedule.
+  The progression is right, the axis is wrong: we take `stability` (M3).
+- **Speaking and voice input** — out of scope.
+- **A seven-scale profile** with "natural usage 30%" — there's nothing to fill it with,
+  it's a drawn dashboard.
+- *Open question:* listening (TTS + audio cloze) — this is **not** speaking but a separate
+  perception skill that isn't trained at all right now. If "speaking not needed" meant
+  voice in general — we cross this out too.
+
+---
+
+## Order of work
+
+| Stage | Content | Volume |
 |---|---|---|
-| **1** ✅ | M1 петля reveal, M2 знакомство, M6 (спойлер + лог) | реализовано |
-| **2** ✅ | M3 раздельные карточки + лестница + миграция | реализовано |
-| **3** ✅ | M4 рейтинг из латентности, M5 верификация cloze | реализовано |
-| **4** ✅ | R1 генеративные тексты, R4 профиль слова, M7 дистракторы | реализовано |
-| ~~5–6~~ | ~~R2 контрастные задания, R3 чат + миссии~~ | вырезано (см. ниже) |
+| **1** ✅ | M1 reveal loop, M2 introduction, M6 (spoiler + log) | implemented |
+| **2** ✅ | M3 separate cards + ladder + migration | implemented |
+| **3** ✅ | M4 rating from latency, M5 cloze verification | implemented |
+| **4** ✅ | R1 generative texts, R4 word profile, M7 distractors | implemented |
+| ~~5–6~~ | ~~R2 contrastive tasks, R3 chat + missions~~ | cut (see below) |
 
-Этап 2 — самый неприятный, но откладывать его дороже всего: чем позже, тем больше
-боевых данных придётся мигрировать.
-
----
-
-## Проверка, что не стало хуже
-
-Три LLM-узла на критическом пути (`check_answer`, генератор cloze, intent-роутер)
-сейчас нельзя изменить безопасно — регресс будет молчаливым.
-
-- **Golden set на грейдер:** ~150 замороженных примеров
-  `(вопрос, ответ пользователя, эталонный вердикт)`, метрика — agreement.
-  Данные уже копятся в сессиях и в логе M6.
-- **Валидность cloze:** доля предложений, прошедших проверку M5 с первого раза.
-- **Поведенческие:** доля reveal на первой попытке (должна падать), медианная
-  длина сессии в минутах (не должна расти выше 10), доля дней с завершённой
-  сессией — самая важная метрика из всех.
+Stage 2 is the most unpleasant, but postponing it is the most expensive of all: the later
+it happens, the more live data has to be migrated.
 
 ---
 
-## Реализовано в Этапе 1
+## Checking that things didn't get worse
 
-**M1 — петля reveal.** `bot/session.py` + `bot/handlers.py`:
-- первый неверный ответ / «не знаю» / молчание `T_reveal` → `_reveal`: показ
-  слова + перевода + предложения с заполненным пропуском, затем шаг закрепления
-  «набери слово» (`_handle_consolidation`, мягкая проверка `consolidation_ok` —
-  без учёта регистра и диакритики);
-- `T_reveal` адаптивный: медиана латентности верных ответов пользователя × 2.5,
-  зажат в [8, 20] сек, до 5 замеров — 12 сек (`SessionManager.reveal_timeout`,
-  латентности в памяти процесса). Таймаут молчания — `asyncio`-задача на сессии,
-  снимается при любом вводе;
-- проваленное слово возвращается в очередь через 4–6 карточек (`requeue` теперь
-  `insert`, а не `append`), `MAX_RETRIES` 3 → 2;
-- FSRS пишется один раз за сессию по первому исходу (провал = `again`).
+Three LLM nodes on the critical path (`check_answer`, the cloze generator, the intent
+router) can't currently be changed safely — a regression would be silent.
 
-**M2 — знакомство.** Новое слово (`reps == 0` и нет отметки в `word_intro`)
-показывается карточкой-знакомством (слово + перевод + эмодзи + пример или
-LLM-контекст), FSRS не пишется; после набора слово откладывается на завтра
-(`Store.defer_word`) и помечается `Store.mark_introduced`.
+- **Golden set for the grader:** ~150 frozen examples
+  `(question, user answer, reference verdict)`, metric — agreement.
+  The data is already accumulating in sessions and in the M6 log.
+- **Cloze validity:** the fraction of sentences that pass the M5 check on the first try.
+- **Behavioral:** the fraction of reveals on the first attempt (should fall), the median
+  session length in minutes (should not rise above 10), the fraction of days with a
+  completed session — the single most important metric of all.
 
-**M6 — мелкое.** Перевод предложения в cloze убран под `<tg-spoiler>`; генерация
-опирается на `Word.example`, если он есть; каждый неверный свободный ответ пишется
-в таблицу `wrong_answers` `(word_id, user_answer, verdict, latency_ms, exercise_type)`.
+---
 
-Хранение: добавлены таблицы `word_intro` и `wrong_answers` (`CREATE TABLE IF NOT
-EXISTS`, без ALTER/переноса данных). Тесты чистой логики — `tests/test_learning_stage1.py`.
+## Implemented in Stage 1
 
-**Сознательные упрощения (не как в плане дословно):**
-- «ответ после reveal не выше `hard`» не реализован: после reveal идёт шаг
-  набора, а не свободный повтор, поэтому оценка остаётся `again` (строже, чем
-  hard) — переупрощение в пользу простоты записи FSRS «один раз за сессию»;
-- «тот же самый пример при повторе» не закреплён: повтор идёт другим типом
-  упражнения (существующее чередование), предложение генерируется заново;
-- «recognition → production при повторе» отложено в M3 (раздельные карточки);
-  пока повтор — это чередование fill_blank ↔ translate.
-- Интерактивная часть (таймер молчания, шаг набора) не гоняется вживую в этом
-  окружении (нет Telegram/токенов) — покрыта юнит-тестами на чистой логике,
-  но требует проверки на живом боте.
+**M1 — the reveal loop.** `bot/session.py` + `bot/handlers.py`:
+- the first wrong answer / "I don't know" / silence of `T_reveal` → `_reveal`: showing the
+  word + translation + the sentence with the blank filled, then the consolidation step
+  "type the word" (`_handle_consolidation`, the lenient check `consolidation_ok` —
+  case- and diacritics-insensitive);
+- `T_reveal` adaptive: the median latency of the user's correct answers × 2.5,
+  clamped to [8, 20] sec, under 5 samples — 12 sec (`SessionManager.reveal_timeout`,
+  latencies in process memory). The silence timeout is an `asyncio` task on the session,
+  cancelled on any input;
+- a failed word returns to the queue after 4–6 cards (`requeue` is now an
+  `insert`, not an `append`), `MAX_RETRIES` 3 → 2;
+- FSRS is written once per session on the first outcome (a failure = `again`).
 
-## Реализовано в Этапе 2 (M3)
+**M2 — introduction.** A new word (`reps == 0` and no mark in `word_intro`) is shown as an
+introduction card (word + translation + emoji + an example or LLM context), FSRS isn't
+written; after typing, the word is deferred to tomorrow (`Store.defer_word`) and marked
+via `Store.mark_introduced`.
 
-**Раздельные карточки навыков.** Новая таблица `fsrs_cards (word_id, direction)`
-— источник истины для планирования; `words.*` (due/interval/stability/reps/lapses)
-стало денормализованным **зеркалом** для статистики (`_refresh_mirror`: due=min,
-reps/lapses=sum, stability/interval=max по карточкам слова). `add_word` создаёт
-карточку навыка «recognition». `record_review(word_id, grade, type, resp, *,
-direction=...)` — обратносовместимая сигнатура (по умолчанию recognition).
+**M6 — small stuff.** The sentence translation in a cloze is moved under a
+`<tg-spoiler>`; generation relies on `Word.example` if it exists; every wrong free-form
+answer is written to the `wrong_answers` table `(word_id, user_answer, verdict, latency_ms, exercise_type)`.
 
-**Лестница (`models.SKILLS` + `SKILL_EXERCISE`).** Тип упражнения теперь задаёт
-навык карточки, а не номер попытки:
-- recognition → перевод ин.→родной, production → перевод родной→ин.,
-- context → cloze (подсказки на родном), immersion → cloze монолингвально.
-Навык слова в плане приходит из `get_due_plan` → в сессию (`session.skills`,
-`current_skill`), из него берётся направление генерации/проверки и запись FSRS.
+Storage: added the tables `word_intro` and `wrong_answers` (`CREATE TABLE IF NOT
+EXISTS`, no ALTER/data migration). Pure-logic tests — `tests/test_learning_stage1.py`.
 
-**Открытие следующего навыка.** В `record_review` после ревью, если stability
-перевалила порог (`SKILL_GRADUATE_AT` = 2/10/21 дн. для rec/prod/context) и
-потолок позволяет, открывается следующий навык с посевом `stability = prev*0.3`
-(`srs.seed_card`: карточка сразу в состоянии Review, первый показ ≈ через seed
-дней). Проверено тестом: `prod.stability == rec.stability * SEED_FACTOR`.
+**Deliberate simplifications (not literally as in the plan):**
+- "an answer after reveal is no higher than `hard`" isn't implemented: after a reveal
+  comes a typing step, not a free re-ask, so the grade stays `again` (stricter than
+  hard) — an over-simplification in favor of the simple "FSRS once per session" write;
+- "the same example on the re-ask" isn't enforced: the re-ask uses a different exercise
+  type (the existing rotation), and the sentence is generated anew;
+- "recognition → production on the re-ask" is deferred to M3 (separate cards);
+  for now a re-ask is a rotation of fill_blank ↔ translate.
+- The interactive part (the silence timer, the typing step) isn't exercised live in this
+  environment (no Telegram/tokens) — it's covered by unit tests on pure logic,
+  but needs verification on a live bot.
 
-**`/mode` = потолок.** `es_direction/en_direction` больше не фиксированный режим,
-а верхний навык лестницы (`CEILING_RANK`). Дефолт для новых пользователей —
-`immersion` (полная лестница). UI `/mode` переписан под «до какого навыка растить».
+## Implemented in Stage 2 (M3)
 
-**Миграция.** `db._migrate_cards` (идемпотентно, в `init_db`): слова без карточек
-получают карточку в направлении текущего режима пользователя, с переносом
-накопленных reps/lapses/stability из `words`. Новая таблица + колонка
-`review_log.direction` — additive, без переупаковки данных.
+**Separate skill cards.** The new table `fsrs_cards (word_id, direction)`
+is the source of truth for scheduling; `words.*` (due/interval/stability/reps/lapses)
+became a denormalised **mirror** for statistics (`_refresh_mirror`: due=min,
+reps/lapses=sum, stability/interval=max over the word's cards). `add_word` creates a
+"recognition" skill card. `record_review(word_id, grade, type, resp, *,
+direction=...)` — a backward-compatible signature (recognition by default).
 
-**Известные упрощения / на что смотреть:**
-- на одно слово в дневной план попадает не больше одного навыка (самый
-  приоритетный) — если у слова два навыка «горят» в один день, второй ждёт
-  следующего дня. Упрощение, чтобы не дублировать слово в сессии;
-- порог recognition=2 дн. FSRS-«good» даёт stability ≈3, поэтому production
-  открывается практически после первого удачного ответа — это соответствует
-  числам плана, но при желании порог легко поднять;
-- **важно для существующего пользователя:** если его `/mode` был `recognition`
-  или `production`, теперь это ПОТОЛОК — слова не пойдут выше без `/mode`.
-  Миграция не трогает значение режима (следует букве плана); подними потолок
-  через `/mode`, если нужна полная лестница;
-- `exercise_type_for` и `DIRECTION_SHORT` остались в коде, но в боевом пути
-  больше не используются (тип определяется навыком).
+**Ladder (`models.SKILLS` + `SKILL_EXERCISE`).** The exercise type is now set by the
+card's skill, not the attempt number:
+- recognition → translation foreign→native, production → translation native→foreign,
+- context → cloze (hints in the native language), immersion → cloze monolingually.
+The word's skill in the plan comes from `get_due_plan` → into the session (`session.skills`,
+`current_skill`), from which the generation/check direction and the FSRS write are taken.
 
-## Реализовано в Этапе 3 (M4 + M5)
+**Opening the next skill.** In `record_review`, after the review, if stability
+crossed the threshold (`SKILL_GRADUATE_AT` = 2/10/21 days for rec/prod/context) and the
+ceiling allows, the next skill opens seeded with `stability = prev*0.3`
+(`srs.seed_card`: the card is immediately in the Review state, first showing ≈ seed days
+away). Verified by a test: `prod.stability == rec.stability * SEED_FACTOR`.
 
-**M4 — рейтинг не из LLM.** `check_answer` теперь бинарный: LLM возвращает только
-`is_correct` + `feedback` (схема без `grade`, промпт короче и стабильнее).
-Сложность выводим сами (`session.derive_grade`):
-- неверно → `again`;
-- понадобился «🔎 Разбор слов» (`session.explain_used`) или ответ неточный
-  (`consolidation_ok(answer, expected)` = False → опечатка/иная форма) → `hard`;
-- иначе — по перцентилям латентности самого пользователя
-  (`latency_grade`: нижняя треть → easy, середина → good, верхняя → hard;
-  пока < 5 замеров — good). Латентность верных ответов копится в `SessionManager`.
-- Спойлер-подсказку Telegram не отслеживает (client-side), поэтому этот сигнал
-  не используется — вместо него наблюдаемая кнопка «Разбор слов».
+**`/mode` = ceiling.** `es_direction/en_direction` is no longer a fixed mode
+but the top skill of the ladder (`CEILING_RANK`). The default for new users is
+`immersion` (the full ladder). The `/mode` UI is rewritten around "up to which skill to grow."
 
-**M5 — верификация cloze.** `provider.verify_cloze`: модели дают предложение с
-`___` БЕЗ целевого слова и просят заполнить; совпало с ожидаемым (нормализованно)
-→ контекст однозначен. Вызывается на холодном пути (`scheduler` предгенерация):
-при провале предложение перегенерируется (до `CLOZE_VERIFY_TRIES=2`), иначе
-кэшируется лучшая попытка. Живой путь (cache-miss в сессии) не верифицируем, чтобы
-не добавлять латентность — как и задумано (проверка на холодном пути).
+**Migration.** `db._migrate_cards` (idempotent, in `init_db`): words without cards
+get a card in the direction of the user's current mode, carrying over the accumulated
+reps/lapses/stability from `words`. The new table + the `review_log.direction` column are
+additive, without repacking data.
 
-**Упрощения:** синонимы в verify_cloze не отделяются от «другого слова» —
-несовпадение трактуется как двусмысленность и ведёт к регенерации (строже плана,
-но безопасно: влияет только на качество предгенерации). Тесты чистой логики
-оценки — `tests/test_grading.py`; verify_cloze/бинарный check вживую не гонялись
-(нет токенов).
+**Known simplifications / what to watch:**
+- at most one skill per word makes it into the daily plan (the highest-priority one) — if
+  a word has two skills "due" on the same day, the second waits for the next day. A
+  simplification to avoid duplicating a word in a session;
+- the recognition=2-day threshold: an FSRS "good" yields stability ≈3, so production
+  opens practically after the first successful answer — this matches the plan's numbers,
+  but the threshold is easy to raise if desired;
+- **important for an existing user:** if their `/mode` was `recognition`
+  or `production`, it's now a CEILING — words won't go higher without `/mode`.
+  The migration doesn't touch the mode value (following the letter of the plan); raise the
+  ceiling via `/mode` if you want the full ladder;
+- `exercise_type_for` and `DIRECTION_SHORT` remain in the code but are no longer used on
+  the live path (the type is determined by the skill).
 
-## Реализовано в Этапе 4 (R1 + R4 + M7); R2/R3 вырезаны
+## Implemented in Stage 3 (M4 + M5)
 
-Часть II сознательно урезана: делаем только дешёвое и ценное, R2 (контрастные
-задания) и R3 (чат + миссии) не делаем — R3 самое дорогое и почти непроверяемо
-без живого бота, R2 требует контент-дизайна под язык/уровень.
+**M4 — rating not from the LLM.** `check_answer` is now binary: the LLM returns only
+`is_correct` + `feedback` (a schema without `grade`, a shorter and steadier prompt).
+We derive the difficulty ourselves (`session.derive_grade`):
+- incorrect → `again`;
+- "🔎 Word breakdown" was needed (`session.explain_used`) or the answer is inexact
+  (`consolidation_ok(answer, expected)` = False → typo/other form) → `hard`;
+- otherwise — by the percentiles of the user's own latency
+  (`latency_grade`: bottom third → easy, middle → good, top third → hard;
+  while < 5 samples — good). The latency of correct answers accumulates in `SessionManager`.
+- Telegram doesn't track the spoiler hint (client-side), so that signal
+  isn't used — instead there's the observable "Word breakdown" button.
 
-**R1 — генеративный текст на пачку слов** (самое ценное из Части II).
-`provider.generate_reading(words, …)` → связный текст 120–150 слов уровня CEFR,
-где естественно встречаются слова, + 2–3 вопроса на понимание. Кнопка
-«📖 Текст на слова (рециклинг)» в `/groups`; берём до 10 слов через
-`store.recycling_words` (сначала «в работе», по сроку), целевые слова подсвечены
-жирным (`_highlight`), вопросы с ответами под спойлером. Рециклинг: FSRS не
-трогает, только `log_practice(..., "reading")` для статистики. Вопросы —
-самопроверкой (спойлер), без интерактивного разбора: ценность в самом тексте
-(повторная встреча слова в контексте), не в квизе.
+**M5 — cloze verification.** `provider.verify_cloze`: the model is given a sentence with
+`___` WITHOUT the target word and asked to fill it; a match with the expected (normalised)
+→ the context is unambiguous. Called on the cold path (`scheduler` pre-generation):
+on a failure the sentence is regenerated (up to `CLOZE_VERIFY_TRIES=2`), otherwise the
+best attempt is cached. The live path (a cache miss in a session) isn't verified, so as
+not to add latency — as intended (the check is on the cold path).
 
-**R4 — профиль слова.** Команда `/word <слово>`: находит слово в активном (или
-другом) профиле и показывает лестницу навыков полосками `_skill_bar` (длина =
-√stability, ~21 день ≈ 5/10) + «закрыт / ещё не начат / открыт». Данные —
-`store.word_skills` (карточки из M3). Визуализирует уже построенную лестницу.
+**Simplifications:** synonyms in verify_cloze aren't separated from "a different word" —
+a mismatch is treated as ambiguity and leads to regeneration (stricter than the plan,
+but safe: it only affects the quality of pre-generation). Pure-logic grading tests —
+`tests/test_grading.py`; verify_cloze/the binary check weren't run live (no tokens).
 
-**M7 — дистракторы квиза из путаниц.** `store.confusions(word_id)` — реальные
-неверные ответы ученика на это слово из лога `wrong_answers` (M6), дедуп без
-регистра, свежие первыми. `_quiz_options(correct, pool, preferred)` берёт их в
-дистракторы приоритетно, затем добирает из pool (той же группы). Обратно
-совместимо (preferred по умолчанию None).
+## Implemented in Stage 4 (R1 + R4 + M7); R2/R3 cut
 
-Тесты: `tests/test_recycling.py`. `generate_reading`/`_highlight` вживую не
-гонялись (нет токенов) — но обёртка и подбор слов покрыты.
+Part II is deliberately trimmed: we do only the cheap and valuable, R2 (contrastive
+tasks) and R3 (chat + missions) are skipped — R3 is the most expensive and nearly
+unverifiable without a live bot, R2 needs content design per language/level.
+
+**R1 — generative text over a batch of words** (the most valuable of Part II).
+`provider.generate_reading(words, …)` → a coherent 120–150-word CEFR-level text
+where the words occur naturally, + 2–3 comprehension questions. The button
+"📖 Text on your words (recycling)" in `/groups`; we take up to 10 words via
+`store.recycling_words` (those "in progress" first, by due date), the target words are
+bolded (`_highlight`), the questions with answers under a spoiler. Recycling: it doesn't
+touch FSRS, only `log_practice(..., "reading")` for statistics. The questions are
+self-check (spoiler), without an interactive breakdown: the value is in the text itself
+(a re-encounter with the word in context), not in a quiz.
+
+**R4 — word profile.** The `/word <word>` command: finds the word in the active (or
+another) profile and shows the skill ladder as `_skill_bar` bars (length =
+√stability, ~21 days ≈ 5/10) + "closed / not started yet / opened." The data —
+`store.word_skills` (the M3 cards). It visualizes the already-built ladder.
+
+**M7 — quiz distractors from confusions.** `store.confusions(word_id)` — the learner's
+actual wrong answers to this word from the `wrong_answers` log (M6), deduped
+case-insensitively, freshest first. `_quiz_options(correct, pool, preferred)` takes them
+into the distractors with priority, then tops up from pool (the same group). Backward
+compatible (preferred defaults to None).
+
+Tests: `tests/test_recycling.py`. `generate_reading`/`_highlight` weren't run live
+(no tokens) — but the wrapper and word selection are covered.

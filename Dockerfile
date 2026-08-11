@@ -1,17 +1,16 @@
-# Образ бота: устанавливаем пакет и запускаем polling.
+# Bot image: install the package and run polling.
 FROM python:3.12-slim
 
 WORKDIR /app
 
-# Сначала зависимости — лучше кэшируется при изменении только кода.
-COPY requirements.txt pyproject.toml README.md ./
+COPY pyproject.toml README.md ./
 COPY src ./src
-# [api] — чтобы из одного образа поднимать и бота, и HTTP-API (разными командами).
+# [api] — so one image can run both the bot and the HTTP API (via different commands).
 RUN pip install --no-cache-dir ".[api]"
 
-# БД и бэкапы — на volume, а не в образе.
+# DB and backups live on a volume, not in the image.
 ENV DB_PATH=/data/vocab.db
 VOLUME ["/data"]
 
-# Креды и настройки передаются через окружение (docker compose env_file / -e).
+# Credentials and settings are passed via the environment (docker compose env_file / -e).
 CMD ["python", "-m", "vocab_bot"]

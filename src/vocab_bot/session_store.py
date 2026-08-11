@@ -1,12 +1,12 @@
-"""Хранилище состояния учебной сессии — вынесено из памяти, чтобы петля повторения
-работала поверх HTTP (без Telegram) и переживала рестарт/масштабирование фронта.
+"""Storage for active review-session state — extracted out of memory so the review
+loop can run over HTTP (without Telegram) and survive restarts/scaling of the frontend.
 
-Порт `SessionStore` + два адаптера:
-- `MemorySessionStore` — по умолчанию (локальная разработка, тесты, один процесс);
-- `RedisSessionStore` — когда задан `REDIS_URL` (несколько воркеров/инстансов).
+A `SessionStore` port + two adapters:
+- `MemorySessionStore` — default (local development, tests, a single process);
+- `RedisSessionStore` — when `REDIS_URL` is set (multiple workers/instances).
 
-Состояние сессии храним как JSON-блоб по ключу пользователя; отдельно — окно
-латентностей верных ответов (для адаптивной оценки, как в Telegram-петле).
+Session state is stored as a JSON blob keyed by user; separately we keep a window
+of latencies of correct answers (for adaptive grading, as in the Telegram loop).
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from __future__ import annotations
 import json
 from typing import Optional, Protocol
 
-LATENCY_WINDOW = 30          # по скольким последним верным ответам судим о скорости
-SESSION_TTL = 60 * 60 * 12   # сессия живёт до 12 часов простоя
+LATENCY_WINDOW = 30          # how many recent correct answers gauge speed
+SESSION_TTL = 60 * 60 * 12   # a session lives up to 12 hours of inactivity
 
 
 class SessionStore(Protocol):
@@ -27,7 +27,7 @@ class SessionStore(Protocol):
 
 
 class MemorySessionStore:
-    """In-process хранилище. Достаточно для одного воркера, тестов и локалки."""
+    """In-process store. Enough for a single worker, tests and local dev."""
 
     def __init__(self) -> None:
         self._states: dict[int, dict] = {}
@@ -52,8 +52,8 @@ class MemorySessionStore:
 
 
 class RedisSessionStore:
-    """Redis-адаптер (redis.asyncio). Состояние — JSON-строка с TTL; латентности —
-    список (LPUSH + LTRIM окном)."""
+    """Redis adapter (redis.asyncio). State is a JSON string with a TTL; latencies
+    are a list (LPUSH + LTRIM windowed)."""
 
     def __init__(self, redis) -> None:  # redis: redis.asyncio.Redis
         self._r = redis
@@ -87,12 +87,12 @@ class RedisSessionStore:
 
 
 def create_session_store(redis_url: str = "") -> SessionStore:
-    """Собрать хранилище: Redis, если задан `redis_url`, иначе — in-memory.
+    """Build the store: Redis if `redis_url` is set, otherwise in-memory.
 
-    Импорт redis ленивый — пакет нужен только когда реально используется Redis.
+    The redis import is lazy — the package is only needed when Redis is actually used.
     """
     if redis_url:
-        import redis.asyncio as aioredis  # noqa: PLC0415 (опциональная зависимость)
+        import redis.asyncio as aioredis  # noqa: PLC0415 (optional dependency)
 
         return RedisSessionStore(aioredis.from_url(redis_url, decode_responses=True))
     return MemorySessionStore()

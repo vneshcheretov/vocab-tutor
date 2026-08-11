@@ -1,4 +1,4 @@
-"""Методы бэкенда над БД (см. §12.2 спеки)."""
+"""Backend methods over the DB (see spec §12.2)."""
 
 from __future__ import annotations
 
@@ -26,14 +26,14 @@ from .models import (
 
 LEARNED_INTERVAL_DAYS = 21.0
 UNGROUPED = "Без группы"
-EXERCISE_REUSE = 3  # сколько раз переиспользовать закэшированный cloze до регенерации
+EXERCISE_REUSE = 3  # how many times to reuse a cached cloze before regenerating
 
 
 class DuplicateWordError(ValueError):
     """Word with the same term already exists for this user/language."""
 
     def __init__(self, existing: Word):
-        super().__init__(f"Дубликат слова: {existing.term}")
+        super().__init__(f"Duplicate word: {existing.term}")
         self.existing = existing
 
 
@@ -78,7 +78,7 @@ class Store:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
-    # -- слова --------------------------------------------------------------
+    # -- words --------------------------------------------------------------
 
     def find_word(self, user_id: int, language: str, term: str) -> Optional[Word]:
         """Find an existing word by term for duplicate prevention."""
@@ -112,7 +112,7 @@ class Store:
             raise DuplicateWordError(existing)
 
         now = _now()
-        due = now  # доступно к изучению сразу в день добавления
+        due = now  # available for study immediately on the day it's added
         card = srs.new_card()
         cur = self.conn.execute(
             """
@@ -128,7 +128,7 @@ class Store:
             ),
         )
         word_id = cur.lastrowid
-        # M3: первый навык лестницы — карточка «узнавания», due сразу.
+        # M3: the ladder's first skill — the "recognition" card, due immediately.
         self._insert_card(word_id, "recognition", card, now, 0.0, 0.0, 0.0, 0, 0, now)
         self.conn.commit()
         return self.get_word(word_id)  # type: ignore[arg-type]
@@ -136,7 +136,7 @@ class Store:
     def add_many(
         self, user_id: int, language: str, items: Iterable[ParsedWord]
     ) -> list[Word]:
-        """Пакетное добавление (импорт файла/пачки). Возвращает созданные слова."""
+        """Batch add (file/bulk import). Returns the created words."""
         created: list[Word] = []
         for it in items:
             if not it.term or not it.translation:
@@ -152,7 +152,7 @@ class Store:
     def get_word(self, word_id: int) -> Word:
         row = self.conn.execute("SELECT * FROM words WHERE id = ?", (word_id,)).fetchone()
         if row is None:
-            raise KeyError(f"Нет слова с id={word_id}")
+            raise KeyError(f"No word with id={word_id}")
         return _row_to_word(row)
 
     def delete_word(self, word_id: int) -> None:
@@ -173,7 +173,7 @@ class Store:
         )
         self.conn.commit()
 
-    # -- карточки навыков (M3) ----------------------------------------------
+    # -- skill cards (M3) ---------------------------------------------------
 
     def _card_row(self, word_id: int, direction: str) -> Optional[sqlite3.Row]:
         return self.conn.execute(
@@ -205,7 +205,7 @@ class Store:
                       key=lambda d: SKILL_RANK.get(d, 0))
 
     def top_skills(self, word_ids: Iterable[int]) -> dict[int, str]:
-        """Самый продвинутый открытый навык каждого слова (для тренировки/квиза)."""
+        """The most advanced opened skill of each word (for practice/quiz)."""
         ids = list(word_ids)
         if not ids:
             return {}
@@ -223,12 +223,13 @@ class Store:
     def _maybe_open_next(
         self, word_id: int, direction: str, stability: float, difficulty: float
     ) -> None:
-        """Открыть следующий навык, если stability перевалила порог.
+        """Open the next skill if stability has crossed the threshold.
 
-        «Следующий» — ближайший по канонической лестнице навык из АКТИВНОГО набора
-        (`skills_for`: выбранные /techniques, иначе префикс до потолка /mode). Так
-        дорастание уважает выбор техник: невыбранные навыки не открываются, а
-        непрерывность не требуется (напр. узнавание → сразу погружение).
+        "Next" is the closest skill on the canonical ladder from the ACTIVE set
+        (`skills_for`: those chosen via /techniques, otherwise the prefix up to the
+        /mode ceiling). This way growth respects the technique choice: unselected
+        skills don't open, and continuity isn't required (e.g. recognition → straight
+        to immersion).
         """
         if stability < SKILL_GRADUATE_AT.get(direction, 1e12):
             return
@@ -239,7 +240,7 @@ class Store:
         cur_rank = SKILL_RANK.get(direction, -1)
         nxt = next((s for s in active if SKILL_RANK[s] > cur_rank), None)
         if nxt is None or self._card_row(word_id, nxt) is not None:
-            return  # дальше расти некуда / уже открыт
+            return  # nowhere further to grow / already opened
         seed = stability * SEED_FACTOR
         card_json = srs.seed_card(seed, difficulty)
         due = _parse_dt(card_json["due"])
@@ -248,7 +249,7 @@ class Store:
                           float(difficulty or 5.0), 0, 0, _now())
 
     def _refresh_mirror(self, word_id: int) -> None:
-        """Свести карточки навыков в денормализованные поля `words` (для статистики)."""
+        """Fold skill cards into the denormalised `words` fields (for statistics)."""
         rows = self.conn.execute(
             "SELECT due_at, interval_days, stability, difficulty, reps, lapses "
             "FROM fsrs_cards WHERE word_id = ?", (word_id,)
@@ -278,11 +279,11 @@ class Store:
         session_limit: int = 25,
         group_name: Optional[str] = None,
     ) -> list[tuple[Word, str]]:
-        """Ежедневный план как список (слово, навык) — M3.
+        """Daily plan as a list of (word, skill) — M3.
 
-        Приоритет — просроченные карточки навыков (проблемные первыми), затем
-        новые слова (карточка «узнавания», reps=0) добираются до лимита. На одно
-        слово в план попадает не более одного навыка (самый приоритетный).
+        Priority: overdue skill cards (problematic first), then new words (the
+        "recognition" card, reps=0) fill up to the limit. At most one skill per word
+        makes it into the plan (the highest-priority one).
         """
         now = _iso(_now())
         conds = ["w.user_id = ?"]
@@ -295,9 +296,9 @@ class Store:
             params.append(group_name)
         where = " AND ".join(conds)
 
-        # reviews: всё, что уже тестировалось, ПЛЮС посеянные карточки новых
-        # навыков (reps=0, но не «узнавание» — это открытые, но ещё не проверенные
-        # навыки, а не новые слова).
+        # reviews: everything already tested, PLUS seeded cards of new skills
+        # (reps=0 but not "recognition" — these are opened-but-not-yet-tested skills,
+        # not new words).
         reviews = self.conn.execute(
             f"""
             SELECT w.*, fc.direction AS _skill
@@ -308,7 +309,7 @@ class Store:
             """,
             params + [now],
         ).fetchall()
-        # news: новые слова — карточка «узнавания», ещё не тестировалась (→ M2).
+        # news: new words — the "recognition" card, not yet tested (→ M2).
         news = self.conn.execute(
             f"""
             SELECT w.*, fc.direction AS _skill
@@ -333,9 +334,9 @@ class Store:
     def new_words(
         self, user_id: int, language: Optional[str] = None, limit: int = 25
     ) -> list[Word]:
-        """Новые слова (карточка «узнавания», ещё не тестировалась), доступные сегодня.
+        """New words (the "recognition" card, not yet tested) available today.
 
-        Для режима полной лестницы (B): их прогоняем по всем навыкам за сессию.
+        For the full-ladder mode (B): we run them through all skills within a session.
         """
         now = _iso(_now())
         conds = ["w.user_id = ?", "fc.direction = 'recognition'", "fc.reps = 0",
@@ -357,8 +358,8 @@ class Store:
     def due_reviews(
         self, user_id: int, language: Optional[str] = None, limit: int = 25
     ) -> list[tuple[Word, str]]:
-        """Просроченные повторения существующих слов (reps>0 или посеянные навыки),
-        по одному навыку на слово (самый приоритетный). Новые слова сюда НЕ входят.
+        """Overdue reviews of existing words (reps>0 or seeded skills), one skill per
+        word (the highest-priority one). New words are NOT included here.
         """
         now = _iso(_now())
         conds = ["w.user_id = ?", "fc.due_at <= ?",
@@ -394,11 +395,11 @@ class Store:
         session_limit: int = 25,
         group_name: Optional[str] = None,
     ) -> list[Word]:
-        """Ежедневный план: до session_limit слов.
+        """Daily plan: up to session_limit words.
 
-        Приоритет — просроченные повторения (проблемные первыми), затем новые
-        слова добираются до лимита. Так дневная нагрузка нормирована независимо
-        от того, сколько слов добавлено (хоть 50, хоть 500).
+        Priority: overdue reviews (problematic first), then new words fill up to the
+        limit. This keeps the daily load normalised regardless of how many words were
+        added (be it 50 or 500).
         """
         now = _iso(_now())
         clauses = ["user_id = ?"]
@@ -439,10 +440,10 @@ class Store:
         self, user_id: int, group_name: Optional[str],
         language: Optional[str] = None, limit: int = 30,
     ) -> list[Word]:
-        """Слова группы для тренировки (любой срок), слабые (lapses) — первыми.
+        """Words of a group for practice (any due date), weak ones (lapses) first.
 
-        Используется в режиме practice (/groups) — НЕ трогает расписание/план.
-        group_name=None означает слова без группы.
+        Used in practice mode (/groups) — does NOT touch the schedule/plan.
+        group_name=None means ungrouped words.
         """
         conds = ["user_id = ?"]
         params: list = [user_id]
@@ -466,7 +467,7 @@ class Store:
     def all_words(
         self, user_id: int, language: Optional[str] = None, limit: int = 30
     ) -> list[Word]:
-        """Все слова пользователя для тренировки вперемешку (слабые — первыми)."""
+        """All of the user's words for mixed practice (weak ones first)."""
         conds = ["user_id = ?"]
         params: list = [user_id]
         if language:
@@ -490,14 +491,14 @@ class Store:
         *,
         direction: str = "recognition",
     ) -> Word:
-        """Прогнать оценку через FSRS-карточку конкретного навыка (M3).
+        """Run the grade through the FSRS card of a specific skill (M3).
 
-        Обновляет карточку навыка, при переходе порога stability открывает
-        следующий навык (посев prev*0.3) и освежает денормализованное зеркало
-        в `words` для статистики.
+        Updates the skill card; when the stability threshold is crossed it opens the
+        next skill (seeding prev*0.3) and refreshes the denormalised mirror in `words`
+        for statistics.
         """
         row = self._card_row(word_id, direction)
-        if row is None:  # карточка навыка ещё не открыта — создаём с нуля
+        if row is None:  # skill card not opened yet — create from scratch
             self._insert_card(word_id, direction, srs.new_card(),
                               _now(), 0.0, 0.0, 0.0, 0, 0, _now())
             row = self._card_row(word_id, direction)
@@ -533,7 +534,7 @@ class Store:
         self, word_id: int, grade: str, exercise_type: str,
         response_text: Optional[str] = None,
     ) -> None:
-        """Записать попытку тренировки (не трогает FSRS/расписание слова)."""
+        """Log a practice attempt (does not touch the word's FSRS/schedule)."""
         self.conn.execute(
             """
             INSERT INTO review_log
@@ -544,10 +545,10 @@ class Store:
         )
         self.conn.commit()
 
-    # -- знакомство (M2) и журнал ошибок (M6) -------------------------------
+    # -- introduction (M2) and mistake log (M6) -----------------------------
 
     def mark_introduced(self, word_id: int) -> None:
-        """Отметить, что слово показано как «знакомство» (M2)."""
+        """Mark that a word was shown as an "introduction" (M2)."""
         self.conn.execute(
             "INSERT OR IGNORE INTO word_intro (word_id, introduced_at) VALUES (?, ?)",
             (word_id, _iso(_now())),
@@ -555,16 +556,16 @@ class Store:
         self.conn.commit()
 
     def was_introduced(self, word_id: int) -> bool:
-        """Показывалось ли слово как «знакомство» (тогда пора реально проверять)."""
+        """Whether the word was shown as an "introduction" (then it's time to really test)."""
         return self.conn.execute(
             "SELECT 1 FROM word_intro WHERE word_id = ?", (word_id,)
         ).fetchone() is not None
 
     def defer_word(self, word_id: int, days: float = 1.0) -> None:
-        """Отложить слово (M2: после знакомства реальная проверка — на след. день).
+        """Defer a word (M2: after the introduction, the real test is the next day).
 
-        Меняем только `due_at` карточки «узнавания»; `reps` остаётся 0 (карточка
-        ещё «новая»), FSRS не трогаем. Зеркало в `words` освежаем.
+        We change only the `due_at` of the "recognition" card; `reps` stays 0 (the
+        card is still "new"), FSRS is untouched. The mirror in `words` is refreshed.
         """
         due = _now() + timedelta(days=days)
         self.conn.execute(
@@ -578,7 +579,7 @@ class Store:
         self, word_id: int, user_answer: str, verdict: str,
         latency_ms: Optional[int], exercise_type: str,
     ) -> None:
-        """Записать неверный свободный ответ (M6)."""
+        """Log an incorrect free-form answer (M6)."""
         self.conn.execute(
             """
             INSERT INTO wrong_answers
@@ -589,10 +590,10 @@ class Store:
         )
         self.conn.commit()
 
-    # -- персистентный кэш упражнений --------------------------------------
+    # -- persistent exercise cache ------------------------------------------
 
     def cache_exercise(self, word_id: int, exercise: Exercise, kind: str = "cloze") -> None:
-        """Сохранить сгенерированное упражнение (переживает рестарт)."""
+        """Save a generated exercise (survives a restart)."""
         payload = json.dumps({
             "exercise_type": exercise.exercise_type,
             "prompt": exercise.prompt,
@@ -613,8 +614,8 @@ class Store:
     def take_cached_exercise(
         self, word_id: int, kind: str = "cloze", reuse_limit: int = EXERCISE_REUSE
     ) -> Optional[Exercise]:
-        """Достать закэшированное упражнение. Считает показы; после reuse_limit — удаляет
-        (чтобы в следующий раз сгенерировать свежее для разнообразия)."""
+        """Fetch a cached exercise. Counts uses; after reuse_limit it deletes it
+        (so next time a fresh one is generated for variety)."""
         row = self.conn.execute(
             "SELECT exercise, uses FROM exercise_cache WHERE word_id = ? AND kind = ?",
             (word_id, kind),
@@ -637,7 +638,7 @@ class Store:
         return ex
 
     def confusions(self, word_id: int, limit: int = 3) -> list[str]:
-        """Реальные неверные ответы ученика на это слово — дистракторы квиза (M7)."""
+        """The learner's actual wrong answers to this word — quiz distractors (M7)."""
         rows = self.conn.execute(
             """
             SELECT user_answer, MAX(answered_at) AS last
@@ -652,7 +653,7 @@ class Store:
         return [r["user_answer"].strip() for r in rows]
 
     def word_skills(self, word_id: int) -> dict[str, dict]:
-        """Карточки навыков слова (R4: профиль). direction → {stability, reps, due_at}."""
+        """The word's skill cards (R4: profile). direction → {stability, reps, due_at}."""
         rows = self.conn.execute(
             "SELECT direction, stability, reps, lapses, due_at FROM fsrs_cards WHERE word_id = ?",
             (word_id,),
@@ -668,7 +669,7 @@ class Store:
     def recycling_words(
         self, user_id: int, language: Optional[str] = None, limit: int = 10
     ) -> list[Word]:
-        """Слова для генеративного текста (R1): сначала те, что в работе, по сроку."""
+        """Words for generative text (R1): those in progress first, by due date."""
         conds = ["user_id = ?"]
         params: list = [user_id]
         if language:
@@ -683,12 +684,12 @@ class Store:
         ).fetchall()
         return [_row_to_word(r) for r in rows]
 
-    # -- группы -------------------------------------------------------------
+    # -- groups -------------------------------------------------------------
 
     def list_groups(
         self, user_id: int, language: Optional[str] = None
     ) -> list[tuple[str, int]]:
-        """Список групп с количеством слов. None-группа отображается как UNGROUPED."""
+        """List of groups with word counts. The None group is shown as UNGROUPED."""
         clauses = ["user_id = ?"]
         params: list = [user_id]
         if language:
@@ -708,7 +709,7 @@ class Store:
     def words_in_group(
         self, user_id: int, group_name: Optional[str], language: Optional[str] = None
     ) -> list[Word]:
-        """Все слова группы (для просмотра списком). group_name=None — без группы."""
+        """All words of a group (for list view). group_name=None — ungrouped."""
         conds = ["user_id = ?", "group_name IS NULL" if group_name is None else "group_name = ?"]
         params: list = [user_id]
         if group_name is not None:
@@ -725,7 +726,7 @@ class Store:
     def delete_group(
         self, user_id: int, group_name: Optional[str], language: Optional[str] = None
     ) -> int:
-        """Удалить все слова группы (каскадно чистит карточки/логи). Возвращает кол-во."""
+        """Delete all words of a group (cascades to cards/logs). Returns the count."""
         conds = ["user_id = ?", "group_name IS NULL" if group_name is None else "group_name = ?"]
         params: list = [user_id]
         if group_name is not None:
@@ -750,7 +751,7 @@ class Store:
         ).fetchall()
         return [_row_to_word(r) for r in rows]
 
-    # -- статистика ---------------------------------------------------------
+    # -- statistics ---------------------------------------------------------
 
     def get_stats(self, user_id: int, language: Optional[str] = None) -> list[Stats]:
         langs = [language] if language else ["es", "en"]
@@ -777,10 +778,10 @@ class Store:
         return result
 
     def today_activity(self, user_id: int) -> TodayActivity:
-        """Активность за сегодня (по локальному дню пользователя)."""
+        """Today's activity (by the user's local day)."""
         try:
             tz = ZoneInfo(self.get_settings(user_id).timezone)
-        except Exception:  # некорректная зона — падать не должны
+        except Exception:  # invalid zone — must not crash
             tz = timezone.utc
         day_start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
         since = _iso(day_start)
@@ -805,7 +806,7 @@ class Store:
     def group_stats(
         self, user_id: int, language: Optional[str] = None
     ) -> list[GroupStat]:
-        """По каждой группе: сколько слов и сколько изучено (% готовности)."""
+        """Per group: how many words and how many learned (% readiness)."""
         lang_clause = "AND language = ?" if language else ""
         params = [UNGROUPED, LEARNED_INTERVAL_DAYS, user_id]
         if language:
@@ -825,7 +826,7 @@ class Store:
 
     def upcoming_forecast(self, user_id: int, language: Optional[str] = None
                           ) -> list[ForecastBucket]:
-        """Прогноз повторений: сегодня / завтра / 3 дня / неделя / позже."""
+        """Review forecast: today / tomorrow / 3 days / week / later."""
         now = _now()
         edges = [
             ("сегодня", now.replace(hour=23, minute=59, second=59)),
@@ -836,7 +837,7 @@ class Store:
         lang_clause = "AND language = ?" if language else ""
 
         def _count(lo_iso: str | None, hi_iso: str | None) -> int:
-            # lo_iso=None → без нижней границы (первая корзина ловит просроченное/текущее).
+            # lo_iso=None → no lower bound (the first bucket catches overdue/current).
             params = [user_id] + ([language] if language else [])
             conds = [f"user_id = ? {lang_clause}"]
             if lo_iso is not None:
@@ -849,14 +850,14 @@ class Store:
             return self.conn.execute(sql, params).fetchone()[0]
 
         buckets: list[ForecastBucket] = []
-        prev_iso: str | None = None  # «сегодня» включает просроченные/текущие слова
+        prev_iso: str | None = None  # "today" includes overdue/current words
         for label, edge in edges:
             buckets.append(ForecastBucket(label=label, count=_count(prev_iso, _iso(edge))))
             prev_iso = _iso(edge)
         buckets.append(ForecastBucket(label="позже", count=_count(prev_iso, None)))
         return buckets
 
-    # -- настройки / авторизация -------------------------------------------
+    # -- settings / authorization -------------------------------------------
 
     def _lang_prefs(self, user_id: int) -> dict[str, dict[str, str]]:
         rows = self.conn.execute(
@@ -900,7 +901,7 @@ class Store:
         )
 
     def update_settings(self, user_id: int, **fields) -> Settings:
-        self.get_settings(user_id)  # гарантируем строку
+        self.get_settings(user_id)  # ensure the row exists
         allowed = {"base_language", "default_language", "daily_session_limit",
                    "answer_timeout", "last_review", "reminder_time", "timezone",
                    "authenticated", "onboarded", "techniques"}
@@ -923,14 +924,14 @@ class Store:
         return datetime.now(tz).date().isoformat()
 
     def mark_review_done(self, user_id: int) -> None:
-        """Отметить, что дневной /review завершён (по локальной дате пользователя)."""
+        """Mark the daily /review as done (by the user's local date)."""
         self.update_settings(user_id, last_review=self._local_today(user_id))
 
     def review_done_today(self, user_id: int) -> bool:
         return self.get_settings(user_id).last_review == self._local_today(user_id)
 
     def _set_lang_pref(self, user_id: int, language: str, field: str, value: str) -> None:
-        """Upsert одной пер-язык настройки (direction/level) в language_prefs."""
+        """Upsert a single per-language setting (direction/level) into language_prefs."""
         self.conn.execute(
             f"""
             INSERT INTO language_prefs (user_id, language, {field}) VALUES (?, ?, ?)
@@ -947,7 +948,7 @@ class Store:
         self._set_lang_pref(user_id, language, "level", level)
 
     def set_techniques(self, user_id: int, skills: list[str]) -> None:
-        """Выбор техник лестницы (в каноническом порядке SKILLS). Пусто = по /mode."""
+        """Ladder technique selection (in canonical SKILLS order). Empty = per /mode."""
         ordered = [s for s in SKILLS if s in set(skills)]
         self.update_settings(user_id, techniques=",".join(ordered))
 

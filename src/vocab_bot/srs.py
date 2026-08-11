@@ -1,8 +1,8 @@
-"""Обёртка над py-fsrs. Изолирует остальной код от версии библиотеки.
+"""Wrapper over py-fsrs. Isolates the rest of the code from the library version.
 
-Мы храним карточку FSRS как JSON (`card.to_dict()`) в колонке `words.fsrs_card`,
-а «читаемые» поля (`due_at`, `stability`, `difficulty`, `interval_days`) держим
-денормализованными для запросов/статистики. `reps`/`lapses` считаем сами.
+We store the FSRS card as JSON (`card.to_dict()`) in the `words.fsrs_card` column,
+and keep the "readable" fields (`due_at`, `stability`, `difficulty`, `interval_days`)
+denormalised for queries/statistics. `reps`/`lapses` we count ourselves.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ _RATING = {
     "easy": Rating.Easy,
 }
 
-# Числовой код для review_log (0..3), см. спеку §3.2.
+# Numeric code for review_log (0..3), see spec §3.2.
 GRADE_CODE = {"again": 0, "hard": 1, "good": 2, "easy": 3}
 
 
@@ -36,19 +36,19 @@ class ReviewOutcome:
 
 
 def new_card() -> dict[str, Any]:
-    """JSON новой карточки (due = сейчас)."""
+    """JSON of a new card (due = now)."""
     return Card().to_dict()
 
 
 def seed_card(
     stability: float, difficulty: float | None = None, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Карточка нового навыка с посевом stability (M3: не с нуля, а prev*0.3).
+    """Card of a new skill seeded with stability (M3: not from zero, but prev*0.3).
 
-    Создаётся сразу в состоянии Review с заданной stability, чтобы первый же
-    успешный ответ давал длинный интервал, а не начинал learning-шаги заново.
-    Первый показ навыка планируется примерно через `stability` дней (интервал
-    при ~90% удержания ≈ stability), а не немедленно.
+    Created directly in the Review state with the given stability, so the very first
+    successful answer yields a long interval instead of restarting the learning steps.
+    The skill's first showing is scheduled roughly `stability` days ahead (the interval
+    at ~90% retention ≈ stability), not immediately.
     """
     now = now or datetime.now(timezone.utc)
     s = max(0.1, float(stability))
@@ -71,9 +71,9 @@ def _card_due(card: Card) -> datetime:
 
 
 def review(card_json: dict[str, Any], grade: str, now: datetime | None = None) -> ReviewOutcome:
-    """Прогоняет оценку через FSRS и возвращает новое состояние карточки."""
+    """Run the grade through FSRS and return the card's new state."""
     if grade not in _RATING:
-        raise ValueError(f"Неизвестная оценка: {grade}")
+        raise ValueError(f"Unknown grade: {grade}")
     now = now or datetime.now(timezone.utc)
     card = Card.from_dict(card_json)
     card, _log = _scheduler.review_card(card, _RATING[grade], review_datetime=now)

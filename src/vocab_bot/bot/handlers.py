@@ -1,4 +1,4 @@
-"""Хендлеры команд Telegram (см. §12.1 спеки)."""
+"""Telegram command handlers (see spec §12.1)."""
 
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ from .session import SessionManager, consolidation_ok, derive_grade
 
 log = logging.getLogger(__name__)
 
-QUIZ_OPTIONS = 4  # вариантов в вопросе квиза (1 верный + дистракторы)
-LIMIT_CHOICES = [10, 15, 20, 25, 30, 40, 50]  # пресеты дневного лимита (/limit)
-# Пресеты тайм-аута ответа (/timeout): (подпись, значение answer_timeout).
+QUIZ_OPTIONS = 4  # options per quiz question (1 correct + distractors)
+LIMIT_CHOICES = [10, 15, 20, 25, 30, 40, 50]  # daily-limit presets (/limit)
+# Answer timeout presets (/timeout): (label, answer_timeout value).
 TIMEOUT_CHOICES = [("⏸ Выключить", -1), ("🤖 Авто", 0),
                    ("30с", 30), ("60с", 60), ("90с", 90)]
 
@@ -61,9 +61,9 @@ def _timeout_desc(lang: str, v: int) -> str:
 def _quiz_options(
     correct: str, pool: list[str], preferred: list[str] | None = None
 ) -> tuple[list[str], int]:
-    """Варианты: правильный + до 3 дистракторов.
+    """Options: the correct one + up to 3 distractors.
 
-    M7: сначала берём реальные путаницы ученика (preferred), затем добираем из pool.
+    M7: first take the learner's actual confusions (preferred), then fill from pool.
     """
     seen = {correct.strip().lower()}
     distractors: list[str] = []
@@ -87,20 +87,20 @@ def _quiz_options(
 
 
 def _skill_bar(stability: float) -> str:
-    """R4: полоска по stability (корневая шкала: ~21 день ≈ 5 из 10)."""
+    """R4: a bar by stability (square-root scale: ~21 days ≈ 5 out of 10)."""
     n = max(0, min(10, round((max(0.0, stability)) ** 0.5)))
     return "▰" * n + "▱" * (10 - n)
 
 
 def _es_only(text: str) -> str:
-    """Убрать русские вставки в скобках из подсказки (монолингвальная подача, погружение)."""
+    """Strip parenthesised native-language inserts from a hint (monolingual delivery, immersion)."""
     return re.sub(r"\s*\([^)]*[А-Яа-яЁё][^)]*\)", "", text or "").strip()
 
 
 def _exact_answer(answer: str, expected: str | None) -> bool:
-    """Совпадение с любым равнозначным вариантом ожидаемого (без учёта регистра).
+    """Match against any equivalent variant of the expected answer (case-insensitive).
 
-    'официант' засчитывается для 'официант/официантка' — не требуем все формы.
+    'официант' counts for 'официант/официантка' — we don't require all forms.
     """
     variants = answer_variants(expected)
     return bool(variants) and answer.strip().lower() in variants
@@ -176,10 +176,10 @@ def build_router(
         return lang_flag(lang)
 
     def _tr(user_id: int, text: str, **kw) -> str:
-        """Перевести UI-строку на язык пользователя (base_language)."""
+        """Translate a UI string into the user's language (base_language)."""
         return t(store.get_settings(user_id).base_language, text, **kw)
 
-    # -- сессия повторения --------------------------------------------------
+    # -- review session -----------------------------------------------------
 
     def _cancel_timer(session) -> None:
         task = getattr(session, "reveal_task", None)
@@ -188,9 +188,9 @@ def build_router(
         session.reveal_task = None
 
     def _reveal_delay(user_id: int) -> float | None:
-        """Тайм-аут молчания до авто-показа (сек) по настройке пользователя.
+        """Silence timeout before auto-reveal (sec) per the user's setting.
 
-        answer_timeout: -1 → выключено (None), >0 → фиксированное, 0 → адаптивно.
+        answer_timeout: -1 → disabled (None), >0 → fixed, 0 → adaptive.
         """
         val = store.get_settings(user_id).answer_timeout
         if val < 0:
@@ -201,7 +201,7 @@ def build_router(
 
     def _start_reveal_timer(bot: Bot, chat_id: int, user_id: int,
                             word_id: int, delay: float | None) -> None:
-        """Показать ответ, если ученик молчит delay секунд (M1). delay=None — выключено."""
+        """Reveal the answer if the learner is silent for delay seconds (M1). delay=None — off."""
         session = sessions.get(user_id)
         if session is None:
             return
@@ -237,7 +237,7 @@ def build_router(
                     lang, "🏁 Тренировка окончена! Отработано: {done}/{planned}.",
                     done=done, planned=planned))
             else:
-                # Дневной план завершён: помечаем день и хвалим оригинальным комплиментом.
+                # Daily plan finished: mark the day and praise with an original compliment.
                 store.mark_review_done(user_id)
                 tail = t(lang, " Все ошибки исправлены 💪") if done == planned else ""
                 msg = t(lang, "✅ Урок пройден! Верно: {done}/{planned}.",
@@ -249,44 +249,44 @@ def build_router(
                     if compliment:
                         msg += f"\n\n{compliment}"
                 except LLMError as e:
-                    log.warning("Комплимент на завершении не сгенерирован: %s", e)
+                    log.warning("Completion compliment not generated: %s", e)
                 await bot.send_message(chat_id, msg)
             return
 
         settings = store.get_settings(user_id)
 
-        # M2: первое знакомство с новым словом — не тест, а карточка-знакомство.
-        # В режиме полной лестницы (B) знакомство пропускаем: раунд «узнавания»
-        # с петлёй reveal сам служит первым знакомством.
+        # M2: first encounter with a new word — not a test, but an introduction card.
+        # In full-ladder mode (B) we skip the introduction: the "recognition" round
+        # with its reveal loop itself serves as the first introduction.
         if (not session.practice and not session.ladder
                 and word.reps == 0 and not store.was_introduced(word.id)):
             await _send_acquaintance(bot, chat_id, session, word, settings)
             return
 
-        # M3: тип упражнения и направление задаёт навык карточки, а не номер попытки.
+        # M3: the exercise type and direction are set by the card's skill, not the attempt number.
         skill = session.current_skill
         ex_type, gen_dir = SKILL_EXERCISE.get(skill, ("translate", "recognition"))
-        monolingual = skill == "immersion"  # погружение — то же предложение, но без русского
+        monolingual = skill == "immersion"  # immersion — same sentence, but without the native language
 
         if ex_type == "sentence":
-            # «перевод фразы»: родное предложение + эталон (не кэшируем — опц. техника)
+            # "phrase translation": native sentence + reference (not cached — optional technique)
             try:
                 exercise = await provider.generate_exercise(
                     word, "production", settings.base_language, "sentence",
                     settings.level_for(word.language))
             except LLMError as e:
-                log.warning("Генерация перевода фразы недоступна: %s", e)
+                log.warning("Phrase-translation generation unavailable: %s", e)
                 await _fallback_card(bot, chat_id, session, word)
                 return
         elif ex_type == "translate":
-            # детерминированный перевод, без LLM
+            # deterministic translation, without an LLM
             exercise = await provider.generate_exercise(
                 word, gen_dir, settings.base_language, "translate",
                 settings.level_for(word.language))
         else:
-            # ЕДИНЫЙ cloze для контекста и погружения: берём из кэша, иначе генерим
-            # (всегда «bilingual», gen_dir=production) и кэшируем — чтобы погружение
-            # переиспользовало ТО ЖЕ предложение, просто пряча русский.
+            # A SINGLE cloze for context and immersion: take from cache, else generate
+            # (always "bilingual", gen_dir=production) and cache it — so immersion
+            # reuses THE SAME sentence, just hiding the native language.
             exercise = store.take_cached_exercise(word.id)
             if exercise is None:
                 try:
@@ -295,8 +295,8 @@ def build_router(
                         settings.level_for(word.language))
                     store.cache_exercise(word.id, exercise)
                 except LLMError as e:
-                    log.warning("Генерация fill_blank недоступна: %s", e)
-                    try:  # деградация: перевод без LLM
+                    log.warning("fill_blank generation unavailable: %s", e)
+                    try:  # degrade: translation without an LLM
                         exercise = await provider.generate_exercise(
                             word, gen_dir, settings.base_language, "translate",
                             settings.level_for(word.language))
@@ -313,7 +313,7 @@ def build_router(
 
     async def _send_acquaintance(bot: Bot, chat_id: int, session, word: Word,
                                  settings) -> None:
-        """M2: карточка-знакомство. Не тест, FSRS не пишется — только показ + набор."""
+        """M2: introduction card. Not a test, no FSRS write — only display + typing."""
         lang = settings.base_language
         emoji = f"{word.emoji} " if word.emoji else ""
         lines = [
@@ -322,7 +322,7 @@ def build_router(
                      emoji=emoji, term=word.term, tr=word.translation),
         ]
         sentence = word.example
-        if not sentence:  # нет авторского примера — попросим LLM короткий контекст
+        if not sentence:  # no author's example — ask the LLM for a short context
             try:
                 ex = await provider.generate_exercise(
                     word, "production", settings.base_language, "fill_blank",
@@ -331,7 +331,7 @@ def build_router(
                 if "___" in ex.prompt:
                     sentence = ex.prompt.replace("___", ex.expected or word.term)
             except LLMError as e:
-                log.warning("Пример для знакомства недоступен: %s", e)
+                log.warning("Introduction example unavailable: %s", e)
         if sentence:
             lines.append(f"\n<i>{sentence}</i>")
         lines.append("\n" + t(lang, "✍️ Набери это слово, чтобы запомнить написание:"))
@@ -342,9 +342,9 @@ def build_router(
 
     async def _reveal(bot: Bot, chat_id: int, session, word: Word, exercise,
                       reason: str = "wrong") -> None:
-        """M1: показать слово + пример, затем перейти к шагу закрепления «набери слово».
+        """M1: show the word + example, then move to the "type the word" consolidation step.
 
-        Провал (ошибка/молчание/сдался) = FSRS `again`, пишется один раз за сессию.
+        A failure (mistake/silence/gave up) = FSRS `again`, written once per session.
         """
         _cancel_timer(session)
         ex_type = exercise.exercise_type if exercise else "reveal"
@@ -381,7 +381,7 @@ def build_router(
         await bot.send_message(chat_id, text)
 
     async def _handle_consolidation(message: Message, session, answer: str) -> None:
-        """Шаг закрепления (M1/M2): ученик набирает слово, дальше — по типу карточки."""
+        """Consolidation step (M1/M2): the learner types the word, then it depends on the card type."""
         word = session.current
         target = session.consolidation_target or (word.term if word else "")
         kind = session.consolidation_kind
@@ -395,11 +395,11 @@ def build_router(
         else:
             await message.answer(t(lang, "Правильное написание: <b>{target}</b>", target=target))
 
-        if kind == "intro":  # M2: знакомство закрыто, реальная проверка — завтра
+        if kind == "intro":  # M2: introduction done, the real test is tomorrow
             store.mark_introduced(word.id)
             store.defer_word(word.id, days=1)
             session.mark_completed()
-        else:  # reveal: вернуть слово на переспрос позже (если лимит не исчерпан)
+        else:  # reveal: requeue the word to ask again later (if the limit isn't spent)
             session.requeue()
         await send_next(message.bot, message.chat.id, session.user_id)
 
@@ -412,20 +412,20 @@ def build_router(
 
     def _format_exercise(word: Word, exercise, lang: str, monolingual: bool = False) -> str:
         if exercise.exercise_type == "sentence":
-            # Целевое слово НЕ называем — подводит только смысл фразы.
+            # We do NOT name the target word — only the sentence's meaning leads to it.
             header = t(lang, "Переведи фразу на {flag}", flag=_flag(word.language))
             text = f"{header}:\n\n<i>{exercise.prompt}</i>"
             variants = answer_variants(exercise.meta.get("target") or word.term)
             hints = [h for h in (exercise.meta.get("hints") or [])
                      if h.get("word") and h["word"].strip().lower() not in variants]
-            if hints:  # только ДРУГИЕ возможно незнакомые слова (не целевое, эталон скрыт)
+            if hints:  # only OTHER possibly-unknown words (not the target; reference hidden)
                 pairs = ", ".join(f"{h['word']} — {h.get('translation','')}" for h in hints)
                 text += f"\n\n<tg-spoiler>{t(lang, 'слова')}: {pairs}</tg-spoiler>"
             return text
         if exercise.exercise_type != "fill_blank":
             return f"{_flag(word.language)} {exercise.prompt}"
         hint = exercise.meta.get("hint") or word.translation
-        if monolingual:  # погружение: подсказка только на изучаемом языке
+        if monolingual:  # immersion: hint only in the learning language
             hint = _es_only(hint) or hint
         if word.emoji:
             hint = f"{word.emoji} {hint}"
@@ -433,7 +433,7 @@ def build_router(
             else t(lang, "Заполни пропуск")
         text = f"{_flag(word.language)} {header}:\n\n<i>{exercise.prompt}</i>"
         spoilers = []
-        # M6: перевод предложения — под спойлер; на погружении его не показываем вовсе.
+        # M6: the sentence translation goes under a spoiler; in immersion we don't show it at all.
         translation = exercise.meta.get("translation")
         if translation and not monolingual:
             spoilers.append(f"<tg-spoiler>{t(lang, 'перевод')}: {translation}</tg-spoiler>")
@@ -441,7 +441,7 @@ def build_router(
         return text + "\n\n" + "\n".join(spoilers)
 
     def _exercise_markup(exercise) -> InlineKeyboardMarkup | None:
-        return None  # «Разбор слов» убран — перевод примера и так под спойлером
+        return None  # "Word breakdown" removed — the example translation is already under a spoiler
 
     async def _fallback_card(bot: Bot, chat_id: int, session, word: Word) -> None:
         _cancel_timer(session)
@@ -458,7 +458,7 @@ def build_router(
     async def _grade_word(bot: Bot, chat_id: int, session, word: Word,
                           grade: str, is_correct: bool, exercise_type: str,
                           feedback: str, response: str | None) -> None:
-        """Запись оценки для self-grade (LLM недоступен): ответ уже показан на карточке."""
+        """Record a self-grade (LLM unavailable): the answer is already shown on the card."""
         if not session.practice:
             if not session.is_scheduled():
                 store.record_review(word.id, grade, exercise_type, response,
@@ -473,7 +473,7 @@ def build_router(
         await send_next(bot, chat_id, session.user_id)
 
     async def _answer_question(message: Message, question: str) -> None:
-        """Ответ репетитора. Внутри сессии сохраняем текущую карточку и напоминаем её."""
+        """A tutor's answer. Inside a session we keep the current card and re-show it."""
         user_id = message.from_user.id
         settings = store.get_settings(user_id)
         session = sessions.get(user_id)
@@ -486,12 +486,12 @@ def build_router(
                 level=settings.level_for(learning),
             )
         except LLMError as e:
-            log.warning("Ответ на вопрос недоступен: %s", e)
+            log.warning("Question answering unavailable: %s", e)
             await message.answer(t(settings.base_language,
                                    "Не смог ответить сейчас, попробуй чуть позже 🙈"))
             return
         await message.answer(f"💬 {reply}".strip())
-        # Возвращаем к заданию только если это активный вопрос (не шаг закрепления).
+        # Return to the task only if this is an active question (not a consolidation step).
         if (current is not None and exercise is not None and session is not None
                 and not session.awaiting_consolidation):
             await message.answer(
@@ -503,7 +503,7 @@ def build_router(
             _start_reveal_timer(message.bot, message.chat.id, user_id, current.id,
                                 _reveal_delay(user_id))
 
-    # -- квиз (тест по группе с выбором варианта) ---------------------------
+    # -- quiz (multiple-choice test over a group) ---------------------------
 
     async def send_quiz_question(bot: Bot, chat_id: int, user_id: int,
                                  message: Message | None = None) -> None:
@@ -513,7 +513,7 @@ def build_router(
         settings = store.get_settings(user_id)
         lang = settings.base_language
         word = quiz.current
-        if word is None:  # квиз окончен
+        if word is None:  # quiz finished
             sessions.end_quiz(user_id)
             text = t(lang, "🎯 Квиз окончен! Счёт: <b>{score}/{total}</b>",
                      score=quiz.score, total=quiz.total)
@@ -531,12 +531,12 @@ def build_router(
             sentence, correct = ex.prompt, ex.expected
             translation = ex.meta.get("translation") or ""
         except LLMError as e:
-            log.warning("Квиз-вопрос без контекста (LLM): %s", e)
+            log.warning("Quiz question without context (LLM): %s", e)
             sentence = t(lang, "Какое слово означает «{tr}»?", tr=word.translation)
             correct = word.term
             translation = ""
 
-        # M7: реальные путаницы ученика по этому слову — первыми в дистракторы.
+        # M7: the learner's actual confusions for this word go first among distractors.
         options, correct_idx = _quiz_options(correct, quiz.pool, store.confusions(word.id))
         quiz.options, quiz.correct = options, correct_idx
         header = t(lang, "🎯 {n}/{total} · счёт {score}",
@@ -561,7 +561,7 @@ def build_router(
             await cb.answer(t(lang, "Квиз уже завершён"))
             return
         _, qidx, opt = cb.data.split(":")
-        if int(qidx) != quiz.idx:  # устаревшая кнопка
+        if int(qidx) != quiz.idx:  # stale button
             await cb.answer()
             return
         word = quiz.current
@@ -577,14 +577,14 @@ def build_router(
         quiz.advance()
         await send_quiz_question(cb.bot, cb.message.chat.id, cb.from_user.id, cb.message)
 
-    # -- справка / импорт ---------------------------------------------------
+    # -- help / import ------------------------------------------------------
 
     @router.message(Command("help"))
     async def cmd_help(message: Message) -> None:
         if await _guard(message):
             await message.answer(_tr(message.from_user.id, HELP))
 
-    # -- добавление слов: пришли .txt-файл ----------------------------------
+    # -- adding words: send a .txt file -------------------------------------
 
     @router.message(F.document)
     async def on_document(message: Message) -> None:
@@ -605,7 +605,7 @@ def build_router(
         user_id = message.from_user.id
         settings = store.get_settings(user_id)
         ui = settings.base_language
-        # Вся логика — во frontend-agnostic сервисе; здесь только представление.
+        # All logic lives in the frontend-agnostic service; here it's just presentation.
         res = await service.import_words(
             store, provider, user_id, settings.default_language, text, caption)
         if res.added == 0 and res.skipped == 0:
@@ -623,11 +623,11 @@ def build_router(
         await message.answer(t(ui, "📚 Группы ({flag}):\n{lines}\n\n/review — начать план",
                                flag=_flag(res.language), lines=lines))
 
-    # -- профиль (активный язык) -------------------------------------------
+    # -- profile (active language) ------------------------------------------
 
     def _lang_kb(user_id: int) -> InlineKeyboardMarkup:
         s = store.get_settings(user_id)
-        # Активный изучаемый профиль — любой язык, кроме родного (его не «учат»).
+        # The active learning profile — any language except the native one (that isn't "learned").
         langs = [lang for lang in LANGUAGES if lang != s.base_language]
         btns = [InlineKeyboardButton(
             text=f"{'●' if lang == s.default_language else '○'} {_flag(lang)} {lang_native(lang)}",
@@ -653,7 +653,7 @@ def build_router(
         await cb.answer(lang_native(lang))
         await cb.message.edit_reply_markup(reply_markup=_lang_kb(cb.from_user.id))
 
-    # -- базовый (родной) язык ---------------------------------------------
+    # -- base (native) language ---------------------------------------------
 
     def _base_kb(user_id: int) -> InlineKeyboardMarkup:
         cur = store.get_settings(user_id).base_language
@@ -680,7 +680,7 @@ def build_router(
         await cb.answer(lang_native(code))
         await cb.message.edit_reply_markup(reply_markup=_base_kb(cb.from_user.id))
 
-    # -- направление проверки ----------------------------------------------
+    # -- check direction ----------------------------------------------------
 
     def _mode_kb(user_id: int) -> InlineKeyboardMarkup:
         settings = store.get_settings(user_id)
@@ -710,7 +710,7 @@ def build_router(
         await cb.answer(f"{lang}: {direction}")
         await cb.message.edit_reply_markup(reply_markup=_mode_kb(cb.from_user.id))
 
-    # -- уровень (CEFR) -----------------------------------------------------
+    # -- level (CEFR) -------------------------------------------------------
 
     def _level_kb(user_id: int) -> InlineKeyboardMarkup:
         settings = store.get_settings(user_id)
@@ -746,7 +746,7 @@ def build_router(
         await cb.answer(f"{lang}: {level}")
         await cb.message.edit_reply_markup(reply_markup=_level_kb(cb.from_user.id))
 
-    # -- выбор техник лестницы ----------------------------------------------
+    # -- ladder technique selection -----------------------------------------
 
     def _tech_kb(user_id: int) -> InlineKeyboardMarkup:
         s = store.get_settings(user_id)
@@ -782,7 +782,7 @@ def build_router(
         elif action in SKILLS:
             current = set(s.techniques) if s.techniques else set(s.skills_for(s.default_language))
             current.symmetric_difference_update({action})
-            if not current:  # хотя бы одна техника должна остаться
+            if not current:  # at least one technique must remain
                 await cb.answer(t(ui, "Оставь хотя бы одну технику"), show_alert=True)
                 return
             store.set_techniques(user_id, list(current))
@@ -792,7 +792,7 @@ def build_router(
             return
         await cb.message.edit_reply_markup(reply_markup=_tech_kb(user_id))
 
-    # -- дневной лимит (D) --------------------------------------------------
+    # -- daily limit (D) ----------------------------------------------------
 
     def _limit_kb(user_id: int) -> InlineKeyboardMarkup:
         cur = store.get_settings(user_id).daily_session_limit
@@ -826,7 +826,7 @@ def build_router(
         await cb.answer(f"Лимит: {n}")
         await cb.message.edit_reply_markup(reply_markup=_limit_kb(cb.from_user.id))
 
-    # -- тайм-аут ответа (авто-показ по молчанию) ---------------------------
+    # -- answer timeout (auto-reveal on silence) ----------------------------
 
     def _timeout_kb(user_id: int) -> InlineKeyboardMarkup:
         s = store.get_settings(user_id)
@@ -872,7 +872,7 @@ def build_router(
         await cb.message.edit_text(
             "⏱ " + _timeout_desc(lang, v), reply_markup=_timeout_kb(cb.from_user.id))
 
-    # -- просмотр слов по группам + удаление группы (E) ---------------------
+    # -- viewing words by group + deleting a group (E) ----------------------
 
     def _group_from_cb(val: str) -> str | None:
         return None if val == UNGROUPED else val
@@ -956,7 +956,7 @@ def build_router(
                 t(s.base_language, "🗑 Удалено {n} слов группы «{group}».", n=n, group=group)
                 + "\n\n" + text, reply_markup=kb)
 
-    # -- группы (тренировка, не влияет на план) -----------------------------
+    # -- groups (practice, doesn't affect the plan) -------------------------
 
     def _group_rows(groups, prefix: str, ui: str) -> list[list[InlineKeyboardButton]]:
         rows = [[InlineKeyboardButton(text=f"{g.group} · {g.count} ({g.percent}%)",
@@ -1020,10 +1020,10 @@ def build_router(
         await cb.answer()
         await cb.message.edit_text(text, reply_markup=kb)
 
-    # -- генеративный текст на пачку слов (R1, рециклинг) --------------------
+    # -- generative text over a batch of words (R1, recycling) --------------
 
     def _highlight(text: str, words: list[Word]) -> str:
-        """Выделить жирным целевые слова в тексте (по точной форме, best-effort)."""
+        """Bold the target words in the text (by exact form, best-effort)."""
         for w in sorted(words, key=lambda x: len(x.term), reverse=True):
             term = w.term.strip()
             if len(term) < 3:
@@ -1049,13 +1049,13 @@ def build_router(
             reading = await provider.generate_reading(
                 words, lang, settings.base_language, settings.level_for(lang))
         except LLMError as e:
-            log.warning("Генерация текста не удалась: %s", e)
+            log.warning("Text generation failed: %s", e)
             await cb.message.answer(t(ui, "Не удалось сгенерировать текст, попробуй позже 🙈"))
             return
         if not reading.text:
             await cb.message.answer(t(ui, "Текст получился пустым, попробуй ещё раз."))
             return
-        # Рециклинг: не трогает FSRS/расписание, лишь отмечаем как тренировку.
+        # Recycling: doesn't touch FSRS/schedule, we just mark it as practice.
         for w in words:
             store.log_practice(w.id, "good", "reading", None)
         body = t(ui, "📖 <b>Текст</b> ({flag}):", flag=_flag(lang)) + \
@@ -1077,8 +1077,8 @@ def build_router(
         if not words:
             await cb.message.answer(_tr(user_id, "В этой группе нет слов."))
             return
-        # Полная лестница, как в /review, но practice (FSRS не трогаем): каждое
-        # слово прогоняем по всем навыкам до потолка /mode.
+        # Full ladder, as in /review, but practice (we don't touch FSRS): each
+        # word is run through all skills up to the /mode ceiling.
         ladder = settings.skills_for(settings.default_language)
         items = [(w, skill) for skill in ladder for w in words]
         sessions.start(user_id, items, practice=True, ladder=True)
@@ -1100,13 +1100,13 @@ def build_router(
             await cb.message.answer(_tr(user_id, "В этой группе нет слов."))
             return
         pool = [w.term for w in words]
-        if len(set(t.lower() for t in pool)) < QUIZ_OPTIONS:  # мало слов — добираем дистракторы
+        if len(set(t.lower() for t in pool)) < QUIZ_OPTIONS:  # few words — top up distractors
             pool += [w.term for w in store.all_words(user_id, lang, 50)]
         sessions.start_quiz(user_id, words, pool)
-        # меню превращается в первый вопрос — дальше сообщение редактируется на месте.
+        # the menu turns into the first question — from here the message is edited in place.
         await send_quiz_question(cb.bot, cb.message.chat.id, user_id, cb.message)
 
-    # -- ежедневный план ----------------------------------------------------
+    # -- daily plan ---------------------------------------------------------
 
     @router.message(Command("review"))
     async def cmd_review(message: Message, command: Command) -> None:
@@ -1118,8 +1118,8 @@ def build_router(
         args = (command.args or "").strip().lower()
         language = args if args in LANGUAGES else settings.default_language
 
-        # Не начинаем заново: если сессия идёт — предложить продолжить;
-        # если план уже пройден сегодня — так и сказать (не гоняем повторно).
+        # Don't start over: if a session is running — offer to continue;
+        # if the plan is already done today — say so (don't run it again).
         if sessions.get(user_id) is not None:
             await message.answer(t(ui,
                 "У тебя уже идёт сессия. Продолжить — /continue, завершить — /stop."))
@@ -1131,8 +1131,8 @@ def build_router(
             return
         limit = settings.daily_session_limit
 
-        # Повторения существующих слов (по одному навыку) + новые слова, которые
-        # прогоняем по ПОЛНОЙ ЛЕСТНИЦЕ навыков за одну тренировку (B).
+        # Reviews of existing words (one skill each) + new words, which we run
+        # through the FULL SKILL LADDER within a single session (B).
         due = store.due_reviews(user_id, language, limit)
         new_words = store.new_words(user_id, language, limit)
         ladder = settings.skills_for(language)
@@ -1157,7 +1157,7 @@ def build_router(
 
     @router.message(Command("continue"))
     async def cmd_continue(message: Message) -> None:
-        """Вернуться к текущему заданию, если сессию не завершил (отвлёкся/спросил бота)."""
+        """Return to the current task if the session wasn't finished (got distracted/asked the bot)."""
         if not await _guard(message):
             return
         user_id = message.from_user.id
@@ -1167,18 +1167,18 @@ def build_router(
             await message.answer(t(ui, "Активной сессии нет. Начать: /review или /groups"))
             return
         word = session.current
-        if session.awaiting_self_grade:  # ждали самооценку (LLM был недоступен)
+        if session.awaiting_self_grade:  # we were waiting for a self-grade (LLM was unavailable)
             await message.answer(
                 f"{_progress_line(session, session.current_skill)}\n\n"
                 f"{_flag(word.language)} <b>{word.term}</b> — {word.translation}\n\n"
                 + t(ui, "Оцени, насколько вспомнил:"), reply_markup=_GRADE_KB)
             return
-        if session.awaiting_consolidation:  # ждали набор слова для закрепления
+        if session.awaiting_consolidation:  # we were waiting for the word to be typed for consolidation
             await message.answer(t(ui,
                 "✍️ Продолжаем. Набери слово, чтобы закрепить написание: <b>{target}</b>",
                 target=session.consolidation_target))
             return
-        if session.current_exercise is None:  # задание не успело сгенериться — пересоздадим
+        if session.current_exercise is None:  # the task didn't finish generating — recreate it
             session.queue.insert(0, (word, session.current_skill))
             await send_next(message.bot, message.chat.id, user_id)
             return
@@ -1208,7 +1208,7 @@ def build_router(
         await message.answer(t(ui, "⏹ {kind} остановлено. Закрыто: {done}/{planned}.",
                                kind=kind, done=done, planned=planned) + tail)
 
-    # -- ответ в сессии -----------------------------------------------------
+    # -- answer within a session --------------------------------------------
 
     @router.message(StateFilter(None), F.text & ~F.text.startswith("/"))
     async def on_answer(message: Message) -> None:
@@ -1218,17 +1218,17 @@ def build_router(
         session = sessions.get(user_id)
         answer = message.text.strip()
 
-        # Вне сессии любой текст трактуем как вопрос к репетитору.
+        # Outside a session, any text is treated as a question to the tutor.
         if session is None or session.current is None:
             await _answer_question(message, answer)
             return
 
-        _cancel_timer(session)  # ученик ответил — таймер молчания больше не нужен
+        _cancel_timer(session)  # the learner replied — the silence timer is no longer needed
 
-        # Шаг закрепления (M1/M2): ждём, что ученик наберёт слово (или задаст вопрос).
+        # Consolidation step (M1/M2): we expect the learner to type the word (or ask a question).
         if session.awaiting_consolidation:
             if intent.quick_intent(answer, session.consolidation_target or "") == "question":
-                await _answer_question(message, answer)  # остаёмся в закреплении
+                await _answer_question(message, answer)  # stay in consolidation
                 return
             await _handle_consolidation(message, session, answer)
             return
@@ -1245,7 +1245,7 @@ def build_router(
         if session.asked_at is not None:
             latency = max(0.0, time.monotonic() - session.asked_at)
 
-        # Intent router: эвристика → LLM на спорных случаях.
+        # Intent router: heuristic → LLM on ambiguous cases.
         guess = intent.quick_intent(answer, session.current_exercise.expected)
         if guess == "unsure":
             try:
@@ -1253,7 +1253,7 @@ def build_router(
                     word, session.current_exercise, answer, settings.base_language
                 )
             except LLMError as e:
-                log.warning("Классификация намерения недоступна, считаю ответом: %s", e)
+                log.warning("Intent classification unavailable, treating as an answer: %s", e)
                 guess = "answer"
         if guess == "question":
             await _answer_question(message, answer)
@@ -1266,33 +1266,33 @@ def build_router(
         ex_type = session.current_exercise.exercise_type
         forced_grade = None
         if ex_type == "sentence":
-            # «перевод фразы»: свободная продукция — только LLM-грейдер, оценка good/again.
+            # "phrase translation": free production — LLM grader only, good/again grade.
             try:
                 result = await provider.check_translation(
                     word, session.current_exercise, answer, settings.base_language)
             except LLMError as e:
-                log.warning("LLM проверка перевода недоступна, fallback: %s", e)
+                log.warning("LLM translation check unavailable, fallback: %s", e)
                 await _fallback_card(message.bot, message.chat.id, session, word)
                 return
             forced_grade = "good" if result.is_correct else "again"
-        # Точное совпадение (без учёта регистра) — заведомо верно, LLM не зовём (экономия).
+        # Exact match (case-insensitive) — certainly correct, we skip the LLM (saving cost).
         elif _exact_answer(answer, session.current_exercise.expected):
             result = CheckResult(is_correct=True, grade="good",
                                  feedback=t(settings.base_language, "Верно!"))
         else:
-            # M3: направление проверки — из навыка карточки.
+            # M3: the check direction comes from the card's skill.
             _, gen_dir = SKILL_EXERCISE.get(session.current_skill, ("translate", "recognition"))
             try:
                 result = await provider.check_answer(
                     word, session.current_exercise, answer, gen_dir, settings.base_language
                 )
             except LLMError as e:
-                log.warning("LLM проверка недоступна, fallback: %s", e)
+                log.warning("LLM check unavailable, fallback: %s", e)
                 await _fallback_card(message.bot, message.chat.id, session, word)
                 return
 
         if result.is_correct:
-            # M4: сложность (hard/good/easy) выводим из сигналов, не из LLM.
+            # M4: difficulty (hard/good/easy) is derived from signals, not from the LLM.
             if forced_grade is not None:
                 grade = forced_grade
             else:
@@ -1312,7 +1312,7 @@ def build_router(
             session.mark_completed()
             await message.answer(f"✅ {result.feedback}".strip())
             await send_next(message.bot, message.chat.id, user_id)
-        else:  # M1: первый неверный ответ → сразу reveal (без «попробуй ещё раз»)
+        else:  # M1: first wrong answer → reveal immediately (no "try again")
             store.log_wrong_answer(word.id, answer, "again",
                                    int((latency or 0) * 1000), ex_type)
             if result.feedback:

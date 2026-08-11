@@ -1,4 +1,4 @@
-"""Реализация LLMProvider поверх OpenAI API (structured outputs)."""
+"""LLMProvider implementation over the OpenAI API (structured outputs)."""
 
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ _INTENT_SCHEMA = {
     },
 }
 
-# M4: LLM отвечает только на «верно ли» (бинарно) — насколько трудно было
-# вспомнить (hard/good/easy) выводим сами из латентности/сигналов, не у модели.
+# M4: the LLM only answers "is it correct" (binary) — how hard it was to recall
+# (hard/good/easy) we derive ourselves from latency/signals, not from the model.
 _CHECK_SCHEMA = {
     "name": "answer_check",
     "strict": True,
@@ -61,7 +61,7 @@ _CHECK_SCHEMA = {
     },
 }
 
-# R1: связный текст на пачку слов + вопросы на понимание.
+# R1: coherent text over a batch of words + comprehension questions.
 _READING_SCHEMA = {
     "name": "reading",
     "strict": True,
@@ -84,7 +84,7 @@ _READING_SCHEMA = {
     },
 }
 
-# «sentence»: родное предложение с целевым словом + эталонный перевод + подсказки.
+# "sentence": native sentence with the target word + reference translation + hints.
 _SENTENCE_SCHEMA = {
     "name": "sentence_translation",
     "strict": True,
@@ -109,7 +109,7 @@ _SENTENCE_SCHEMA = {
     },
 }
 
-# M5: проверка, что контекст cloze однозначно подсказывает слово.
+# M5: check that the cloze context unambiguously implies the word.
 _CLOZE_CHECK_SCHEMA = {
     "name": "cloze_fill",
     "strict": True,
@@ -123,7 +123,7 @@ _CLOZE_CHECK_SCHEMA = {
 
 
 def _normalize(text: str) -> str:
-    """Casefold + без диакритики — для лёгкого сравнения слов."""
+    """Casefold + no diacritics — for lenient word comparison."""
     import unicodedata
 
     stripped = "".join(
@@ -134,7 +134,7 @@ def _normalize(text: str) -> str:
 
 
 def _groups_schema(word_ids: list[int]) -> dict:
-    # strict object: ключи — id слов, значения — {group, emoji}.
+    # strict object: keys are word ids, values are {group, emoji}.
     item = {
         "type": "object",
         "additionalProperties": False,
@@ -155,7 +155,7 @@ def _groups_schema(word_ids: list[int]) -> dict:
 
 
 def _batch_exercise_schema(word_ids: list[int]) -> dict:
-    # strict object: ключи — id слов, значения — упражнение (те же поля, что одиночное).
+    # strict object: keys are word ids, values are an exercise (same fields as the single one).
     item = {
         "type": "object",
         "additionalProperties": False,
@@ -186,14 +186,14 @@ class OpenAIProvider:
         self._client = AsyncOpenAI(api_key=api_key)
         self._model_generate = model_generate
         self._model_check = model_check
-        # Холодный путь (батч-предгенерация): можно дешевле/медленнее. По умолчанию = generate.
+        # Cold path (batch pre-generation): may be cheaper/slower. Defaults to generate.
         self._model_pregen = model_pregen or model_generate
-        # Модели, не принимающие кастомный temperature (напр. gpt-5-nano) —
-        # для них параметр не шлём (узнаём по первой ошибке 400 и кэшируем).
+        # Models that don't accept a custom temperature (e.g. gpt-5-nano) —
+        # we don't send the parameter for them (learned from the first 400 error and cached).
         self._no_temp_models: set[str] = set()
 
     async def _create(self, *, model: str, temperature: float, **kwargs):
-        """chat.completions.create с авто-фолбэком, если модель не поддерживает temperature."""
+        """chat.completions.create with auto-fallback if the model doesn't support temperature."""
         if model not in self._no_temp_models:
             try:
                 return await self._client.chat.completions.create(
@@ -248,7 +248,7 @@ class OpenAIProvider:
         return self._mask_answer(text, word, expected)
 
     def _translate_exercise(self, word: Word, direction: str, base_language: str) -> Exercise:
-        """Упражнение-перевод строится детерминированно, без вызова LLM."""
+        """The translation exercise is built deterministically, without an LLM call."""
         lang = LANG_NAMES.get(word.language, word.language)
         native = LANG_NAMES.get(base_language, base_language)
         e = f"{word.emoji} " if word.emoji else ""
@@ -265,7 +265,7 @@ class OpenAIProvider:
                         prompt=prompt, expected=expected, meta={"direction": direction})
 
     def _fill_blank_system(self, level: str, native: str, batch: bool) -> str:
-        """Общие правила генерации cloze (для одиночной и батч-генерации)."""
+        """Shared cloze-generation rules (for single and batch generation)."""
         lead = (
             "Ты — методист. Для КАЖДОГО слова из списка составь ОДНО естественное "
             f"предложение на изучаемом языке для уровня {level} (CEFR), где целевое "
@@ -300,7 +300,7 @@ class OpenAIProvider:
         )
 
     def _build_fill_blank(self, word: Word, direction: str, data: dict) -> Exercise | None:
-        """Собрать Exercise из ответа модели (с маскировкой утечек). None — если нет ___."""
+        """Build an Exercise from the model's answer (with leak masking). None if no ___."""
         prompt = data.get("prompt") or ""
         expected = data.get("expected") or word.term
         if "___" not in prompt:
@@ -318,7 +318,7 @@ class OpenAIProvider:
     async def _sentence_exercise(
         self, word: Word, base_language: str, level: str
     ) -> Exercise:
-        """«Перевод фразы»: родное предложение с целевым словом + эталон + подсказки."""
+        """"Phrase translation": native sentence with the target word + reference + hints."""
         lang = LANG_NAMES.get(word.language, word.language)
         native = LANG_NAMES.get(base_language, base_language)
         system = (
@@ -345,7 +345,7 @@ class OpenAIProvider:
         native_sentence = (data.get("native_sentence") or "").strip()
         reference = (data.get("reference") or "").strip()
         if not native_sentence or not reference:
-            raise LLMError("пустое предложение/эталон для перевода фразы")
+            raise LLMError("empty sentence/reference for phrase translation")
         hints = [{"word": h.get("word", ""), "translation": h.get("translation", "")}
                  for h in (data.get("hints") or []) if h.get("word")]
         return Exercise(
@@ -358,7 +358,7 @@ class OpenAIProvider:
     async def check_translation(
         self, word: Word, exercise: Exercise, user_answer: str, base_language: str,
     ) -> CheckResult:
-        """Проверить перевод фразы: смысловая эквивалентность эталону + целевое слово."""
+        """Check a phrase translation: semantic equivalence to the reference + target word."""
         native = LANG_NAMES.get(base_language, base_language)
         system = (
             "Ты — доброжелательный преподаватель. Ученик переводит фразу с родного языка "
@@ -416,15 +416,15 @@ class OpenAIProvider:
         data = await self._json(self._model_generate, system, user, _EXERCISE_SCHEMA, 0.8)
         exercise = self._build_fill_blank(word, direction, data)
         if exercise is None:
-            raise LLMError("в сгенерированном предложении нет пропуска ___")
+            raise LLMError("the generated sentence has no ___ blank")
         return exercise
 
     async def generate_exercises_batch(
         self, words: list[Word], direction: str, base_language: str, level: str = "A2",
     ) -> dict[int, Exercise]:
-        """Батч-генерация cloze: одно обращение к LLM на пачку слов (амортизирует
-        системный промпт). Слова должны быть ОДНОГО изучаемого языка. Возвращает
-        {word_id: Exercise}; слова без корректного пропуска молча пропускаются.
+        """Batch cloze generation: one LLM call per batch of words (amortises the
+        system prompt). Words must be of the SAME learning language. Returns
+        {word_id: Exercise}; words without a valid blank are silently skipped.
         """
         if not words:
             return {}
@@ -444,7 +444,7 @@ class OpenAIProvider:
             "\nДля КАЖДОГО id верни объект с полями prompt/expected/prompt_translation/hint."
         )
         schema = _batch_exercise_schema([w.id for w in words])
-        # Холодный путь — можно на более дешёвой/медленной модели (не влияет на сессию).
+        # Cold path — can use a cheaper/slower model (doesn't affect the session).
         data = await self._json(self._model_pregen, system, user, schema, 0.8)
         result: dict[int, Exercise] = {}
         for w in words:
@@ -489,18 +489,18 @@ class OpenAIProvider:
         is_correct = bool(data["is_correct"])
         return CheckResult(
             is_correct=is_correct,
-            grade=("good" if is_correct else "again"),  # запасной; итог считает handlers (M4)
+            grade=("good" if is_correct else "again"),  # fallback; handlers computes the final one (M4)
             feedback=str(data.get("feedback", "")),
         )
 
     async def verify_cloze(
         self, exercise: Exercise, learning_language: str, base_language: str,
     ) -> bool:
-        """M5: контекст cloze однозначно подсказывает целевое слово?
+        """M5: does the cloze context unambiguously imply the target word?
 
-        Просим модель заполнить пропуск, НЕ показывая целевое слово. Если она
-        уверенно даёт то же слово — контекст однозначен. Иначе (двусмысленно или
-        рядом «протекает» однокоренное) — предложение стоит перегенерировать.
+        We ask the model to fill the blank WITHOUT showing the target word. If it
+        confidently gives the same word, the context is unambiguous. Otherwise
+        (ambiguous, or a cognate "leaks" nearby) the sentence should be regenerated.
         """
         if "___" not in (exercise.prompt or ""):
             return False
@@ -514,7 +514,7 @@ class OpenAIProvider:
         try:
             data = await self._json(self._model_check, system, user, _CLOZE_CHECK_SCHEMA, 0.0)
         except LLMError:
-            return True  # сбой проверки не должен блокировать предгенерацию
+            return True  # a check failure must not block pre-generation
         return _normalize(str(data.get("word", ""))) == _normalize(exercise.expected)
 
     async def generate_reading(
@@ -548,7 +548,7 @@ class OpenAIProvider:
     async def classify_intent(
         self, word: Word, exercise: Exercise, text: str, base_language: str
     ) -> str:
-        """Спорный ввод в сессии: ответ на упражнение или вопрос к боту."""
+        """Ambiguous input in a session: an answer to the exercise or a question to the bot."""
         system = (
             "Ученику дано языковое упражнение. Определи, что он прислал: "
             "'answer' — это попытка ответить на задание (слово/форма/перевод), даже "
@@ -568,7 +568,7 @@ class OpenAIProvider:
         self, question: str, learning_language: str, base_language: str,
         context: Exercise | None = None, level: str = "A2",
     ) -> str:
-        """Ответ репетитора по языку. Строго в рамках изучения языка."""
+        """A language tutor's answer. Strictly within the scope of language learning."""
         lang = LANG_NAMES.get(learning_language, learning_language)
         system = (
             f"Ты — дружелюбный и точный репетитор по языку ({lang}) для ученика уровня "

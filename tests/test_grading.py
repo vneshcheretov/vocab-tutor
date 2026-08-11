@@ -1,4 +1,4 @@
-"""Тесты M4: вывод FSRS-оценки из латентности/сигналов (без участия LLM)."""
+"""M4 tests: deriving the FSRS grade from latency/signals (without an LLM)."""
 
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ def test_latency_grade_default_when_few_samples():
 
 
 def test_latency_grade_percentiles():
-    assert latency_grade(2.0, _HIST) == "easy"   # быстрее нижней трети
-    assert latency_grade(5.0, _HIST) == "good"   # середина
-    assert latency_grade(9.0, _HIST) == "hard"   # верхняя треть
+    assert latency_grade(2.0, _HIST) == "easy"   # faster than the bottom third
+    assert latency_grade(5.0, _HIST) == "good"   # middle
+    assert latency_grade(9.0, _HIST) == "hard"   # top third
 
 
 def test_derive_grade_incorrect_is_again():
@@ -30,10 +30,10 @@ def test_derive_grade_incorrect_is_again():
 
 
 def test_derive_grade_help_or_inexact_caps_at_hard():
-    # понадобился разбор → hard даже при быстром точном ответе
+    # an explanation was needed → hard even with a fast exact answer
     assert derive_grade(True, exact=True, explain_used=True,
                         latency=1.0, latencies=_HIST) == "hard"
-    # неточный ответ (опечатка/иная форма) → hard
+    # an inexact answer (typo/other form) → hard
     assert derive_grade(True, exact=False, explain_used=False,
                         latency=1.0, latencies=_HIST) == "hard"
 
@@ -43,6 +43,6 @@ def test_derive_grade_by_latency_when_clean():
                         latency=2.0, latencies=_HIST) == "easy"
     assert derive_grade(True, exact=True, explain_used=False,
                         latency=9.0, latencies=_HIST) == "hard"
-    # мало данных → good
+    # few samples → good
     assert derive_grade(True, exact=True, explain_used=False,
                         latency=2.0, latencies=deque([1.0])) == "good"

@@ -1,15 +1,15 @@
-"""HTTP-API (FastAPI) — вторая точка выхода поверх того же ядра, что и Telegram.
+"""HTTP API (FastAPI) — a second entry point over the same core as Telegram.
 
-Запуск:  uvicorn vocab_bot.api:create_default_app --factory
+Run:  uvicorn vocab_bot.api:create_default_app --factory
 
-Демонстрирует «одно ядро — несколько фронтов»: адаптер тонкий, вся логика в
-`Store`/`service`/`session_engine`/`llm`. Теперь выставлен и stateful учебный
-цикл (`/session/*`) — состояние сессии живёт в `SessionStore` (Redis или
-in-memory), поэтому петлю повторения может вести любой клиент (в т.ч. iOS).
+Demonstrates "one core, several frontends": the adapter is thin, all logic lives in
+`Store`/`service`/`session_engine`/`llm`. The stateful review loop (`/session/*`) is
+also exposed here — session state lives in a `SessionStore` (Redis or in-memory), so
+any client (including iOS) can drive the review loop.
 
-Аутентификация: `POST /auth/token` (пароль бота → токен), дальше — заголовок
-`Authorization: Bearer <token>`. Токен привязан к `user_id`; чужой `user_id` в
-пути → 403.
+Authentication: `POST /auth/token` (bot password → token), then the
+`Authorization: Bearer <token>` header. The token is bound to a `user_id`; a foreign
+`user_id` in the path → 403.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class TokenBody(BaseModel):
 class StartBody(BaseModel):
     mode: str = "review"           # review | practice
     language: str | None = None
-    group: str | None = None       # для practice: имя группы, "*" (все), UNGROUPED
+    group: str | None = None       # for practice: group name, "*" (all), UNGROUPED
 
 
 class AnswerBody(BaseModel):
@@ -72,16 +72,16 @@ def create_app(store: Store, provider: LLMProvider, *,
         cred: HTTPAuthorizationCredentials = Depends(bearer),
         user_id: int = Path(...),
     ) -> int:
-        """Достаёт user_id из токена и сверяет с путём (доступ только к своим данным)."""
+        """Extract user_id from the token and check it against the path (own data only)."""
         try:
             token_user = auth.verify_token(auth_secret, cred.credentials)
         except auth.AuthError as e:
             raise HTTPException(status_code=401, detail=str(e)) from e
         if token_user != user_id:
-            raise HTTPException(status_code=403, detail="токен не для этого пользователя")
+            raise HTTPException(status_code=403, detail="token is not for this user")
         return user_id
 
-    # -- открытые эндпоинты --------------------------------------------------
+    # -- public endpoints ----------------------------------------------------
 
     @app.get("/health")
     def health() -> dict:
@@ -94,11 +94,11 @@ def create_app(store: Store, provider: LLMProvider, *,
     @app.post("/auth/token")
     def token(body: TokenBody) -> dict:
         if not password or body.password != password:
-            raise HTTPException(status_code=401, detail="неверный пароль")
+            raise HTTPException(status_code=401, detail="wrong password")
         tok = auth.issue_token(auth_secret, body.user_id, token_ttl)
         return {"access_token": tok, "token_type": "bearer", "expires_in": token_ttl}
 
-    # -- данные пользователя (защищено) -------------------------------------
+    # -- user data (protected) ----------------------------------------------
 
     @app.get("/users/{user_id}/stats")
     def stats(user_id: int = Depends(require_user), language: str | None = None) -> list[dict]:
@@ -134,7 +134,7 @@ def create_app(store: Store, provider: LLMProvider, *,
         n = store.delete_group(user_id, None if group == UNGROUPED else group, language)
         return {"deleted": n}
 
-    # -- учебная сессия (защищено) ------------------------------------------
+    # -- review session (protected) -----------------------------------------
 
     @app.post("/users/{user_id}/session/start")
     async def session_start(body: StartBody, user_id: int = Depends(require_user)) -> dict:
@@ -172,7 +172,7 @@ def create_app(store: Store, provider: LLMProvider, *,
 
 
 def create_default_app() -> FastAPI:
-    """Собрать приложение из окружения (для `uvicorn ... --factory`)."""
+    """Build the app from the environment (for `uvicorn ... --factory`)."""
     config = Config.from_env()
     conn = db.connect(config.db_path)
     db.init_db(conn)

@@ -1,4 +1,4 @@
-"""Тесты гибкого парсера импорта."""
+"""Tests for the flexible import parser."""
 
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ def test_skips_bad_and_blank_lines():
 
 
 def test_first_line_group():
-    # первая строка без разделителя → тема на весь файл
+    # a first line without a separator → topic for the whole file
     assert importer.first_line_group("Профессии\nmédico - врач\nabogado - юрист") == "Профессии"
-    # первая строка уже пара → нет заголовка
+    # the first line is already a pair → no header
     assert importer.first_line_group("médico - врач\nabogado - юрист") is None
-    # '#'-заголовок обрабатывается parse(), не считается «голым» заголовком
+    # a '#' header is handled by parse(), not treated as a "bare" header
     assert importer.first_line_group("# Профессии\nmédico - врач") is None
-    # пустые строки в начале пропускаются
+    # leading blank lines are skipped
     assert importer.first_line_group("\n\nЕда\npan - хлеб") == "Еда"
     assert importer.first_line_group("") is None
 

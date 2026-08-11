@@ -1,4 +1,4 @@
-"""Тесты: нативная проверка нескольких форм и выбор техник лестницы (/techniques)."""
+"""Tests: native multi-form checking and ladder technique selection (/techniques)."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def test_exact_accepts_any_single_form():
 
 def test_skills_for_uses_techniques_override():
     s = Settings(user_id=1, techniques=("recognition", "immersion"))
-    # порядок канонический (recognition раньше immersion), context/production выкинуты
+    # canonical order (recognition before immersion), context/production dropped
     assert s.skills_for("es") == ("recognition", "immersion")
 
 
@@ -68,13 +68,13 @@ def test_engine_review_honors_selected_techniques():
 
     engine = SessionEngine(store, FakeProvider(), MemorySessionStore())
     view = run(engine.start(1, "review", "es"))
-    # новое слово прогоняется только по двум выбранным техникам
+    # a new word is run through only the two selected techniques
     assert view["planned"] == 2
     assert view["card"]["skill"] == "recognition"
 
 
 def test_graduation_respects_selected_techniques():
-    """Утечка закрыта: дорастание открывает только выбранные навыки, невыбранные пропускает."""
+    """Leak closed: growth opens only the selected skills and skips unselected ones."""
     conn = db.connect(":memory:")
     db.init_db(conn)
     store = Store(conn)
@@ -85,8 +85,8 @@ def test_graduation_respects_selected_techniques():
     store._maybe_open_next(w.id, "recognition", stability=10.0, difficulty=5.0)
     opened = {r["direction"] for r in
               conn.execute("SELECT direction FROM fsrs_cards WHERE word_id = ?", (w.id,))}
-    assert "immersion" in opened          # прыгнули к следующему ВЫБРАННОМУ навыку
-    assert "production" not in opened     # невыбранные не открылись
+    assert "immersion" in opened          # jumped to the next SELECTED skill
+    assert "production" not in opened     # unselected ones didn't open
     assert "context" not in opened
 
 
@@ -94,13 +94,13 @@ def test_graduation_default_opens_next_contiguous():
     conn = db.connect(":memory:")
     db.init_db(conn)
     store = Store(conn)
-    store.get_settings(1)  # техники не заданы → потолок /mode (по умолчанию immersion)
+    store.get_settings(1)  # no techniques set → /mode ceiling (immersion by default)
 
     w = store.add_word(1, "es", "rojo", "красный")
     store._maybe_open_next(w.id, "recognition", stability=10.0, difficulty=5.0)
     opened = {r["direction"] for r in
               conn.execute("SELECT direction FROM fsrs_cards WHERE word_id = ?", (w.id,))}
-    assert "production" in opened  # без техник — обычная непрерывная лестница
+    assert "production" in opened  # without techniques — a normal contiguous ladder
 
 
 def test_set_techniques_persists_in_canonical_order():
@@ -108,7 +108,7 @@ def test_set_techniques_persists_in_canonical_order():
     db.init_db(conn)
     store = Store(conn)
     store.get_settings(1)
-    store.set_techniques(1, ["immersion", "recognition"])  # намеренно вперемешку
+    store.set_techniques(1, ["immersion", "recognition"])  # deliberately out of order
     assert store.get_settings(1).techniques == ("recognition", "immersion")
-    store.set_techniques(1, [])  # сброс
+    store.set_techniques(1, [])  # reset
     assert store.get_settings(1).techniques == ()

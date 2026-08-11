@@ -1,18 +1,18 @@
-"""Учебная петля повторения как frontend-agnostic движок (то же ядро, что и в
-Telegram, но client-driven и с сериализуемым состоянием в `SessionStore`).
+"""The review loop as a frontend-agnostic engine (the same core as Telegram, but
+client-driven and with serialisable state in a `SessionStore`).
 
-Отличие от Telegram-петли: тайминг ведёт клиент. Нет серверных таймеров показа —
-клиент сам решает, когда истекло время, и зовёт `reveal` (или шлёт ответ с
-`latency_ms`). Семантика та же: верный ответ → закрыто; неверный/сдался →
-показ слова + шаг закрепления (набрать слово), затем переспрос позже; новое
-слово сперва показывается для знакомства (M2), FSRS при этом не пишется.
+Difference from the Telegram loop: timing is driven by the client. There are no
+server-side reveal timers — the client decides when time is up and calls `reveal`
+(or sends an answer with `latency_ms`). The semantics are the same: correct answer →
+closed; incorrect/gave up → show the word + a consolidation step (retype the word),
+then re-ask later; a new word is first shown for acquaintance (M2), without writing FSRS.
 
-Фазы (`phase`):
-- `question`      — показано задание, ждём ответ (`answer`);
-- `consolidation` — показали слово (reveal/знакомство), ждём, что клиент наберёт
-                    его для закрепления (`answer`);
-- `finished`      — очередь пуста (в `summary` — итог);
-- `empty`         — стартовать было нечего (на сегодня плана нет / пустая группа).
+Phases (`phase`):
+- `question`      — a task is shown, awaiting an answer (`answer`);
+- `consolidation` — the word was shown (reveal/acquaintance), awaiting the client to
+                    retype it for consolidation (`answer`);
+- `finished`      — the queue is empty (`summary` holds the result);
+- `empty`         — nothing to start (no plan for today / empty group).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ REQUEUE_OFFSET = (4, 6)
 
 
 class SessionError(Exception):
-    """Нет активной сессии / некорректный переход."""
+    """No active session / an invalid transition."""
 
 
 def _exact(answer: str, expected: str | None) -> bool:
@@ -69,7 +69,7 @@ class SessionEngine:
         self.provider = provider
         self.sessions = sessions
 
-    # -- построение очереди --------------------------------------------------
+    # -- queue building ------------------------------------------------------
 
     def _review_items(self, user_id: int, language: str, settings) -> tuple[list[list], dict]:
         limit = settings.daily_session_limit
@@ -92,7 +92,7 @@ class SessionEngine:
         items = [[w.id, skill] for skill in ladder for w in words]
         return items, {"words": len(words), "techniques": len(ladder)}
 
-    # -- жизненный цикл ------------------------------------------------------
+    # -- lifecycle -----------------------------------------------------------
 
     async def start(self, user_id: int, mode: str = "review",
                     language: str | None = None, group: str | None = None) -> dict:
@@ -100,7 +100,7 @@ class SessionEngine:
         language = language or settings.default_language
         if mode == "practice":
             if not group:
-                raise SessionError("для тренировки нужна группа (group)")
+                raise SessionError("a group is required for practice")
             items, meta = self._practice_items(user_id, group, language, settings)
             practice, ladder = True, True
         else:
@@ -129,22 +129,22 @@ class SessionEngine:
     async def current(self, user_id: int) -> dict:
         state = await self.sessions.load(user_id)
         if state is None:
-            raise SessionError("нет активной сессии")
+            raise SessionError("no active session")
         return self._view(state, result=None)
 
     async def answer(self, user_id: int, text: str, latency_ms: int | None = None) -> dict:
         state = await self.sessions.load(user_id)
         if state is None or state["phase"] in ("finished", "empty"):
-            raise SessionError("нет активной сессии")
+            raise SessionError("no active session")
         if state["phase"] == "consolidation":
             return await self._consolidate(state, text)
         return await self._answer_question(state, text, latency_ms)
 
     async def reveal(self, user_id: int) -> dict:
-        """Клиент сдался / истёк тайм-аут показа: раскрыть слово и перейти к закреплению."""
+        """Client gave up / the reveal timeout elapsed: reveal the word and go to consolidation."""
         state = await self.sessions.load(user_id)
         if state is None:
-            raise SessionError("нет активной сессии")
+            raise SessionError("no active session")
         if state["phase"] != "question":
             return self._view(state, result=None)
         return await self._reveal(state, reason="giveup", feedback=None)
@@ -159,7 +159,7 @@ class SessionEngine:
                 "summary": {"done": len(set(state["completed"])),
                             "planned": state["planned"], "practice": state["practice"]}}
 
-    # -- переходы ------------------------------------------------------------
+    # -- transitions ---------------------------------------------------------
 
     async def _advance(self, state: dict) -> None:
         state.update(exercise=None, monolingual=False, consolidation_kind=None,
@@ -195,7 +195,7 @@ class SessionEngine:
                         word, "production", base, "fill_blank", level)
                     self.store.cache_exercise(word.id, exercise)
                 except LLMError as e:
-                    log.warning("fill_blank недоступен, деградация в перевод: %s", e)
+                    log.warning("fill_blank unavailable, degrading to translate: %s", e)
                     exercise = await self.provider.generate_exercise(
                         word, gen_dir, base, "translate", level)
         state["exercise"] = _ex_to_dict(exercise)
@@ -212,7 +212,7 @@ class SessionEngine:
                 if "___" in ex.prompt:
                     sentence = ex.prompt.replace("___", ex.expected or word.term)
             except LLMError as e:
-                log.warning("Пример для знакомства недоступен: %s", e)
+                log.warning("Acquaintance example unavailable: %s", e)
         state.update(phase="consolidation", consolidation_kind="intro",
                      consolidation_target=word.term, acq_sentence=sentence)
 
@@ -226,15 +226,15 @@ class SessionEngine:
         latency = (latency_ms / 1000.0) if latency_ms is not None else None
         ex_type = ex.exercise_type
 
-        # «Перевод фразы» — свободная продукция: только LLM-грейдер, без точного
-        # совпадения (эталон — целая фраза), оценка снисходительная (good/again).
+        # "Sentence translation" — free production: only the LLM grader, no exact match
+        # (the reference is a whole sentence), lenient grading (good/again).
         forced_grade: str | None = None
         if ex_type == "sentence":
             try:
                 cr = await self.provider.check_translation(word, ex, text, base)
                 is_correct, feedback = cr.is_correct, cr.feedback
             except LLMError as e:
-                log.warning("LLM-проверка перевода недоступна: %s", e)
+                log.warning("LLM translation check unavailable: %s", e)
                 is_correct, feedback = False, ""
             forced_grade = "good" if is_correct else "again"
         elif _exact(text, ex.expected):
@@ -244,8 +244,8 @@ class SessionEngine:
             try:
                 cr = await self.provider.check_answer(word, ex, text, gen_dir, base)
                 is_correct, feedback = cr.is_correct, cr.feedback
-            except LLMError as e:  # деградация: офлайн-сравнение по написанию
-                log.warning("LLM-проверка недоступна, офлайн-сравнение: %s", e)
+            except LLMError as e:  # degradation: offline comparison by spelling
+                log.warning("LLM check unavailable, offline comparison: %s", e)
                 is_correct = consolidation_ok(text, ex.expected)
                 feedback = ""
 
@@ -273,7 +273,7 @@ class SessionEngine:
         word = self.store.get_word(state["current"])
         ex = _ex_from_dict(state["exercise"]) if state["exercise"] else None
         ex_type = ex.exercise_type if ex else "reveal"
-        # Провал = FSRS again, один раз за (слово, навык).
+        # A failure = FSRS again, once per (word, skill).
         self._record(state, word.id, "again", ex_type, None, only_grade=True)
         target = word.term
         example = None
@@ -282,7 +282,7 @@ class SessionEngine:
             if "___" in ex.prompt:
                 example = ex.prompt.replace("___", target)
         elif ex and ex.exercise_type == "sentence":
-            # показываем эталонный перевод; набираем для закрепления само слово
+            # show the reference translation; retype the word itself for consolidation
             example = (ex.meta or {}).get("reference") or ex.expected
         state.update(phase="consolidation", consolidation_kind="reveal",
                      consolidation_target=target, reveal_reason=reason,
@@ -295,24 +295,24 @@ class SessionEngine:
         target = state["consolidation_target"] or word.term
         kind = state["consolidation_kind"]
         ok = consolidation_ok(text, target)
-        if kind == "intro":  # знакомство закрыто, реальная проверка — завтра
+        if kind == "intro":  # acquaintance closed, the real check is tomorrow
             self.store.mark_introduced(word.id)
             self.store.defer_word(word.id, days=1.0)
             self._complete(state)
-        else:  # reveal: вернуть слово на переспрос позже
+        else:  # reveal: put the word back for a later re-ask
             self._requeue(state)
         await self._advance(state)
         return await self._render(state, result={
             "consolidation_ok": ok, "correct_spelling": target})
 
-    # -- учёт FSRS/прогресса -------------------------------------------------
+    # -- FSRS/progress accounting --------------------------------------------
 
     def _key(self, state: dict) -> str:
         return f"{state['current']}:{state['skill']}"
 
     def _record(self, state: dict, word_id: int, grade: str, ex_type: str,
                 response: str | None, only_grade: bool = False) -> None:
-        """Записать оценку один раз за (слово, навык). only_grade — путь reveal."""
+        """Write the grade once per (word, skill). only_grade — the reveal path."""
         if state["practice"]:
             self.store.log_practice(word_id, grade, ex_type, response)
             return
@@ -338,7 +338,7 @@ class SessionEngine:
                               [state["current"], state["skill"]])
         return True
 
-    # -- сохранение и отрисовка ---------------------------------------------
+    # -- saving and rendering ------------------------------------------------
 
     async def _render(self, state: dict, result: dict | None) -> dict:
         if state["phase"] == "finished":
@@ -392,16 +392,16 @@ class SessionEngine:
             "emoji": word.emoji,
             "monolingual": monolingual,
         }
-        if ex["exercise_type"] == "fill_blank":  # подсказки только для cloze (перевод не палим)
+        if ex["exercise_type"] == "fill_blank":  # hints only for cloze (don't leak the answer)
             hint = (ex.get("meta") or {}).get("hint") or word.translation
             card["hint"] = _es_only(hint) or hint if monolingual else hint
             translation = (ex.get("meta") or {}).get("translation")
             if translation and not monolingual:
                 card["translation"] = translation
-        elif ex["exercise_type"] == "sentence":  # переведи фразу; целевое слово НЕ раскрываем
+        elif ex["exercise_type"] == "sentence":  # translate the sentence; target word NOT revealed
             meta = ex.get("meta") or {}
             variants = answer_variants(meta.get("target") or word.term)
-            card["hints"] = [h for h in (meta.get("hints") or [])  # без целевого и без эталона
+            card["hints"] = [h for h in (meta.get("hints") or [])  # without target and reference
                              if (h.get("word") or "").strip().lower() not in variants]
             card["instruction"] = t(base, "Переведи фразу на изучаемый язык")
         return card

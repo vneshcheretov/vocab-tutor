@@ -1,4 +1,4 @@
-"""Доменные модели (dataclasses)."""
+"""Domain models (dataclasses)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Optional
 
-# Языки -----------------------------------------------------------------------
-# Реестр языков (data-driven): любой можно учить И выбрать как базовый (родной).
-# Добавить язык = одна запись здесь.
+# Languages -------------------------------------------------------------------
+# Language registry (data-driven): any language can be learned AND chosen as the
+# base (native) one. Adding a language = one entry here.
 LANGUAGES_META: dict[str, dict[str, str]] = {
     "ru": {"name": "русский", "flag": "🇷🇺", "native": "Русский"},
     "en": {"name": "английский", "flag": "🇬🇧", "native": "English"},
@@ -17,7 +17,7 @@ LANGUAGES_META: dict[str, dict[str, str]] = {
     "de": {"name": "немецкий", "flag": "🇩🇪", "native": "Deutsch"},
     "zh": {"name": "китайский", "flag": "🇨🇳", "native": "中文"},
 }
-LANGUAGES = tuple(LANGUAGES_META)  # поддерживаемые коды (и для изучения, и как базовый)
+LANGUAGES = tuple(LANGUAGES_META)  # supported codes (both for learning and as base)
 LANG_NAMES = {code: m["name"] for code, m in LANGUAGES_META.items()}
 
 
@@ -32,11 +32,11 @@ def lang_name(code: str) -> str:
 def lang_native(code: str) -> str:
     return LANGUAGES_META.get(code, {}).get("native", code)
 
-# Направление проверки. /mode теперь задаёт ПОТОЛОК прогрессии (до какого навыка
-# доводить слово), а не фиксированный режим — см. лестницу навыков ниже (M3).
-#   recognition — только узнавание (ин.→родной)
-#   production  — доводить до воспроизводства (родной→ин.)
-#   immersion   — полная лестница, вплоть до погружения (моно)
+# Checking direction. /mode now sets the CEILING of progression (how far a word is
+# grown), not a fixed mode — see the skill ladder below (M3).
+#   recognition — recognition only (foreign→native)
+#   production  — grow up to production (native→foreign)
+#   immersion   — full ladder, up to immersion (monolingual)
 DIRECTIONS = ("recognition", "production", "immersion")
 DIRECTION_LABELS = {
     "recognition": "только узнавание",
@@ -50,37 +50,37 @@ DIRECTION_SHORT = {
 }
 DEFAULT_DIRECTION = "immersion"
 
-# --- Лестница навыков (M3) ----------------------------------------------------
-# Слово прогрессирует по «навыкам»; у каждого — своя FSRS-карточка и своя
-# stability. Тип упражнения определяется навыком карточки, а не номером попытки.
-# «sentence» (перевод фразы) — верхний навык-output; опциональный, включается
-# только через /techniques (по умолчанию потолок /mode до него не достаёт).
+# --- Skill ladder (M3) --------------------------------------------------------
+# A word progresses through "skills"; each has its own FSRS card and its own
+# stability. The exercise type is determined by the card's skill, not the attempt.
+# "sentence" (sentence translation) is the top output skill; optional, enabled only
+# via /techniques (by default the /mode ceiling does not reach it).
 SKILLS = ("recognition", "production", "context", "immersion", "sentence")
 SKILL_RANK = {s: i for i, s in enumerate(SKILLS)}
-# навык → (тип упражнения, направление генерации/проверки)
+# skill → (exercise type, generation/checking direction)
 SKILL_EXERCISE = {
-    "recognition": ("translate", "recognition"),   # перевод ин.→родной
-    "production":  ("translate", "production"),     # перевод родной→ин.
-    "context":     ("fill_blank", "production"),    # cloze, подсказки на родном
-    "immersion":   ("fill_blank", "immersion"),     # cloze монолингвально
-    "sentence":    ("sentence", "production"),      # перевод целой фразы родной→ин.
+    "recognition": ("translate", "recognition"),   # translate foreign→native
+    "production":  ("translate", "production"),     # translate native→foreign
+    "context":     ("fill_blank", "production"),    # cloze, hints in the native language
+    "immersion":   ("fill_blank", "immersion"),     # cloze, monolingual
+    "sentence":    ("sentence", "production"),      # translate a whole sentence native→foreign
 }
 SKILL_SHORT = {
     "recognition": "узнавание", "production": "воспроизв.",
     "context": "контекст", "immersion": "погружение", "sentence": "перевод фразы",
 }
-# stability (в днях), при достижении которой открывается СЛЕДУЮЩИЙ навык
+# stability (in days) at which the NEXT skill opens
 SKILL_GRADUATE_AT = {"recognition": 2.0, "production": 10.0, "context": 21.0,
                      "immersion": 30.0}
 SKILL_NEXT = {"recognition": "production", "production": "context",
               "context": "immersion", "immersion": "sentence"}
-SEED_FACTOR = 0.3  # посев stability нового навыка = prev_stability * SEED_FACTOR
+SEED_FACTOR = 0.3  # seed stability of a new skill = prev_stability * SEED_FACTOR
 
-# /mode-потолок (одно из DIRECTIONS) → максимальный ранг навыка, до которого растим.
+# /mode ceiling (one of DIRECTIONS) → the max skill rank we grow up to.
 CEILING_RANK = {"recognition": 0, "production": 1, "immersion": SKILL_RANK["immersion"]}
 DEFAULT_CEILING = "immersion"
 
-# Уровень владения (CEFR) — влияет на сложность генерируемых упражнений и объяснений.
+# CEFR proficiency level — affects the difficulty of generated exercises and explanations.
 LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
 DEFAULT_LEVEL = "A2"
 LEVEL_LABELS = {
@@ -93,10 +93,10 @@ LEVEL_LABELS = {
 }
 
 def answer_variants(expected: str | None) -> set[str]:
-    """Разбить ожидаемый ответ на равнозначные варианты (нижний регистр).
+    """Split the expected answer into equivalent variants (lowercased).
 
-    Поддерживает несколько форм в одной строке: 'официант/официантка',
-    'el/la camarero', 'gato, gata', 'sí; vale'. Любой ОДИН вариант — верный.
+    Supports several forms on one line: 'официант/официантка', 'el/la camarero',
+    'gato, gata', 'sí; vale'. ANY single variant counts as correct.
     """
     import re
 
@@ -106,10 +106,10 @@ def answer_variants(expected: str | None) -> set[str]:
     return {p.strip() for p in parts if p.strip()}
 
 
-# Оценки FSRS
+# FSRS grades
 GRADES = ("again", "hard", "good", "easy")
 
-# Типы упражнений (для разнообразия в сессии).
+# Exercise types (for variety within a session).
 EXERCISE_TYPES = ("fill_blank", "translate")
 
 
@@ -131,25 +131,25 @@ class Word:
     reps: int
     lapses: int
     fsrs_card: dict[str, Any]
-    emoji: Optional[str] = None  # визуальный образ слова (может отсутствовать)
+    emoji: Optional[str] = None  # a visual image of the word (may be absent)
 
 
 @dataclass
 class Settings:
     user_id: int
-    base_language: str = "ru"        # родной язык (перевод/фидбэк LLM)
-    default_language: str = "es"     # активный изучаемый профиль
+    base_language: str = "ru"        # native language (LLM translation/feedback)
+    default_language: str = "es"     # active language being learned
     daily_session_limit: int = 25
     reminder_time: str = "09:00"
     timezone: str = "Europe/Madrid"
-    # Тайм-аут молчания до авто-показа ответа (сек): 0 = адаптивный, -1 = выключен, >0 = фикс.
+    # Silence timeout before auto-revealing the answer (sec): 0 = adaptive, -1 = off, >0 = fixed.
     answer_timeout: int = 0
-    last_review: str = ""            # локальная дата (ISO) последнего завершённого /review
+    last_review: str = ""            # local date (ISO) of the last finished /review
     authenticated: bool = False
     onboarded: bool = False
-    # Пер-язык настройки (из таблицы language_prefs): язык → {"direction", "level"}.
+    # Per-language settings (from the language_prefs table): lang → {"direction", "level"}.
     lang_prefs: dict[str, dict[str, str]] = field(default_factory=dict)
-    # Выбор техник для лестницы (подмножество SKILLS). Пусто = по потолку /mode.
+    # Techniques chosen for the ladder (a subset of SKILLS). Empty = by the /mode ceiling.
     techniques: tuple[str, ...] = ()
 
     def direction_for(self, language: str) -> str:
@@ -159,10 +159,10 @@ class Settings:
         return self.lang_prefs.get(language, {}).get("level", DEFAULT_LEVEL)
 
     def skills_for(self, language: str) -> tuple[str, ...]:
-        """Лестница навыков для нового слова/тренировки.
+        """The skill ladder for a new word / practice.
 
-        Если ученик выбрал техники (`/techniques`) — берём их (в каноническом
-        порядке); иначе — префикс лестницы до потолка направления (`/mode`).
+        If the learner selected techniques (`/techniques`) — use them (in canonical
+        order); otherwise — the ladder prefix up to the direction ceiling (`/mode`).
         """
         if self.techniques:
             return tuple(s for s in SKILLS if s in self.techniques)
@@ -173,16 +173,16 @@ class Settings:
 @dataclass
 class Exercise:
     word_id: int
-    exercise_type: str  # "fill_blank" в MVP
-    prompt: str         # текст с пропуском ___
-    expected: str       # что считается верным ответом
+    exercise_type: str  # "fill_blank" in the MVP
+    prompt: str         # text with a ___ blank
+    expected: str       # what counts as a correct answer
     meta: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class CheckResult:
     is_correct: bool
-    grade: str  # один из GRADES
+    grade: str  # one of GRADES
     feedback: str
 
 
@@ -190,26 +190,26 @@ class CheckResult:
 class Stats:
     language: str
     total: int
-    new: int        # reps == 0 (ещё не повторяли)
-    learning: int   # reps > 0 и interval_days <= 21 (в работе)
-    mastered: int   # interval_days > 21 (закреплено)
+    new: int        # reps == 0 (not reviewed yet)
+    learning: int   # reps > 0 and interval_days <= 21 (in progress)
+    mastered: int   # interval_days > 21 (consolidated)
     due_today: int
 
 
 @dataclass
 class TodayActivity:
-    """Что сделано сегодня (по локальному дню пользователя)."""
+    """What was done today (by the user's local day)."""
 
-    reviewed: int   # повторений в плане
-    correct: int    # из них верно (grade good/easy)
-    practiced: int  # упражнений в тренировке групп
+    reviewed: int   # plan repetitions
+    correct: int    # of those, correct (grade good/easy)
+    practiced: int  # exercises in group practice
 
 
 @dataclass
 class GroupStat:
     group: str
     count: int
-    learned: int  # слов с interval_days > 21
+    learned: int  # words with interval_days > 21
 
     @property
     def percent(self) -> int:
@@ -218,13 +218,13 @@ class GroupStat:
 
 @dataclass
 class ForecastBucket:
-    label: str  # "сегодня", "завтра", "3 дня", "неделя", "позже"
+    label: str  # i18n source label, e.g. "сегодня"/"завтра"/"3 дня"/"неделя"/"позже"
     count: int
 
 
 @dataclass
 class ParsedWord:
-    """Строка из импортируемого файла/пачки."""
+    """A line from an imported file/batch."""
 
     term: str
     translation: str
@@ -233,7 +233,7 @@ class ParsedWord:
 
 @dataclass
 class Reading:
-    """R1: связный текст на пачку слов + вопросы на понимание (рециклинг)."""
+    """R1: a coherent text over a batch of words + comprehension questions (recycling)."""
 
     text: str
-    questions: list[tuple[str, str]]  # (вопрос, эталонный ответ)
+    questions: list[tuple[str, str]]  # (question, reference answer)

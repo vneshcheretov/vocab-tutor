@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Консистентный бэкап SQLite-базы бота с ротацией — через Python stdlib
-# (VACUUM INTO + gzip). Без внешних CLI: на сервере нет `sqlite3`.
-# VACUUM INTO снимает целостный снапшот БД с учётом данных в -wal и безопасен
-# при работающем боте (в отличие от сырого cp или backup() на «холодном» коннекте).
+# Consistent SQLite backup of the bot's DB with rotation — via the Python stdlib
+# (VACUUM INTO + gzip). No external CLI: the server has no `sqlite3`.
+# VACUUM INTO takes a consistent DB snapshot including -wal data and is safe
+# while the bot is running (unlike a raw cp or backup() on a "cold" connection).
 #
-# Интерфейс через окружение (задаётся в vocab-backup.service):
-#   DB_PATH       путь к базе      (по умолчанию /opt/vocab_bot/vocab.db)
-#   BACKUP_DIR    куда складывать   (по умолчанию /opt/vocab_bot/backups)
-#   KEEP          сколько хранить   (по умолчанию 14)
-#   VOCAB_PYTHON  интерпретатор     (по умолчанию python окружения бота)
+# Interface via the environment (set in vocab-backup.service):
+#   DB_PATH       path to the DB    (default /opt/vocab_bot/vocab.db)
+#   BACKUP_DIR    where to store     (default /opt/vocab_bot/backups)
+#   KEEP          how many to keep   (default 14)
+#   VOCAB_PYTHON  interpreter        (default the bot env's python)
 set -euo pipefail
 
 DB_PATH="${DB_PATH:-/opt/vocab_bot/vocab.db}"
@@ -30,13 +30,13 @@ os.makedirs(backup_dir, exist_ok=True)
 
 ts = time.strftime("%Y%m%d-%H%M%S")
 out = os.path.join(backup_dir, f"vocab-{ts}.db.gz")
-tmp = os.path.join(backup_dir, f".vocab-{ts}.tmp.db")  # VACUUM INTO требует, чтобы файла не было
+tmp = os.path.join(backup_dir, f".vocab-{ts}.tmp.db")  # VACUUM INTO requires the file not to exist
 if os.path.exists(tmp):
     os.remove(tmp)
 
 try:
     con = sqlite3.connect(db_path)
-    con.execute("VACUUM INTO ?", (tmp,))  # целостный снапшот (учитывает WAL)
+    con.execute("VACUUM INTO ?", (tmp,))  # consistent snapshot (accounts for WAL)
     con.close()
     with open(tmp, "rb") as f_in, gzip.open(out, "wb") as f_out:
         shutil.copyfileobj(f_in, f_out)
@@ -45,7 +45,7 @@ finally:
         os.remove(tmp)
 print(f"backup: {out}")
 
-# Ротация: оставить последние `keep` архивов.
+# Rotation: keep the last `keep` archives.
 archives = sorted(
     glob.glob(os.path.join(backup_dir, "vocab-*.db.gz")),
     key=os.path.getmtime, reverse=True,

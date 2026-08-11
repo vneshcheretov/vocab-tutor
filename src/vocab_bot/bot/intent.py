@@ -1,27 +1,27 @@
-"""Быстрая (без LLM) эвристика намерения ввода в сессии.
+"""Fast (LLM-free) heuristic for the intent of input during a session.
 
-Возвращает одно из:
-- "answer"   — уверенно ответ на упражнение (LLM-классификатор не нужен);
-- "question" — уверенно вопрос к боту (repетитор отвечает);
-- "giveup"   — ученик сдался («не помню» и т.п.) → показать ответ;
-- "unsure"   — неоднозначно → добить LLM-классификатором.
+Returns one of:
+- "answer"   — confidently an answer to the exercise (no LLM classifier needed);
+- "question" — confidently a question to the bot (the tutor replies);
+- "giveup"   — the learner gave up ("don't remember" etc.) → show the answer;
+- "unsure"   — ambiguous → resolve with the LLM classifier.
 
-Правило безопасности: помечаем "answer"/"question" только при уверенности,
-всё пограничное отдаём в "unsure", чтобы решил LLM.
+Safety rule: mark "answer"/"question" only when confident; everything borderline
+goes to "unsure" so the LLM decides.
 """
 
 from __future__ import annotations
 
 import re
 
-# Фразы сдачи — трактуем как «показать ответ и засчитать again».
+# Give-up phrases — treated as "show the answer and count as again".
 GIVEUP = {
     "не помню", "не знаю", "хз", "не в курсе", "забыл", "забыла",
     "skip", "пропустить", "пропуск", "пас", "дальше",
     "idk", "dunno", "no sé", "no se",
 }
 
-# Сильные маркеры вопроса в начале строки (ru/en + акцентированные es).
+# Strong question markers at the start of the line (ru/en + accented es).
 STRONG_Q = {
     "почему", "зачем", "отчего", "как", "какой", "какая", "какое", "какие",
     "когда", "куда", "откуда", "разве",
@@ -29,7 +29,7 @@ STRONG_Q = {
     "cómo", "cuál", "cuáles", "cuándo", "dónde",
 }
 
-# Фразы-вопросы в любом месте строки.
+# Question phrases anywhere in the line.
 QUESTION_PHRASES = (
     "не понимаю", "не понял", "не поняла", "объясни", "поясни",
     "в чём разница", "в чем разница", "что значит", "что означает",
@@ -52,7 +52,7 @@ def quick_intent(text: str, expected: str) -> str:
     starts_strong_q = first in STRONG_Q
     has_phrase = any(p in low for p in QUESTION_PHRASES)
 
-    # Уверенный вопрос.
+    # Confident question.
     if has_phrase:
         return "question"
     if starts_strong_q and n >= 2:
@@ -60,9 +60,9 @@ def quick_intent(text: str, expected: str) -> str:
     if has_q and n >= 4:
         return "question"
 
-    # Уверенный ответ: коротко, без вопросительных знаков и вопросного зачина.
+    # Confident answer: short, no question marks and no question opener.
     if not has_q and not starts_strong_q and n <= 3:
         return "answer"
 
-    # Всё остальное (напр. «casa?», длинная фраза без вопросного слова) — на LLM.
+    # Everything else (e.g. "casa?", a long phrase with no question word) — to the LLM.
     return "unsure"

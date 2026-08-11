@@ -1,4 +1,4 @@
-"""Тесты HTTP-API (FastAPI) — вторая точка выхода поверх того же ядра."""
+"""HTTP API (FastAPI) tests — a second entry point over the same core."""
 
 from __future__ import annotations
 

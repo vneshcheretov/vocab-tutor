@@ -1,4 +1,4 @@
-"""Тесты логики сессии (пере-опрос) и детерминированного translate-упражнения."""
+"""Tests for session logic (re-asking) and the deterministic translate exercise."""
 
 from __future__ import annotations
 
@@ -28,19 +28,19 @@ def test_requeue_until_limit():
     w = _word(1)
     s = ReviewSession(1, [(w, "recognition")])
     assert s.next_word() is w
-    # можно вернуть текущий (слово, навык) в очередь не больше MAX_RETRIES раз
+    # the current (word, skill) can be requeued at most MAX_RETRIES times
     for _ in range(MAX_RETRIES):
         assert s.requeue() is True
-    assert s.requeue() is False  # лимит исчерпан
+    assert s.requeue() is False  # limit exhausted
     assert len(s.queue) == MAX_RETRIES
 
 
 def test_exercise_type_follows_direction():
-    # recognition/production ведут переводом (режим виден с первой карточки)
+    # recognition/production lead with translation (mode visible from the first card)
     assert exercise_type_for("recognition", 0) == "translate"
     assert exercise_type_for("recognition", 1) == "fill_blank"
     assert exercise_type_for("production", 0) == "translate"
-    # immersion ведёт контекстным пропуском
+    # immersion leads with a context cloze
     assert exercise_type_for("immersion", 0) == "fill_blank"
     assert exercise_type_for("immersion", 1) == "translate"
 

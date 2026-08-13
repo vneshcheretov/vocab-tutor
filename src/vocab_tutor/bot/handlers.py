@@ -1133,9 +1133,9 @@ def build_router(
 
         # Reviews of existing words (one skill each) + new words, which we run
         # through the FULL SKILL LADDER within a single session (B).
-        due = store.due_reviews(user_id, language, limit)
-        new_words = store.new_words(user_id, language, limit)
         ladder = settings.skills_for(language)
+        due = store.due_reviews(user_id, language, limit, skills=ladder)
+        new_words = store.new_words(user_id, language, limit)
         ladder_items = [(w, skill) for skill in ladder for w in new_words]
         items = due + ladder_items
         if not items:

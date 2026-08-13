@@ -70,11 +70,11 @@ SKILL_SHORT = {
     "context": "контекст", "immersion": "погружение", "sentence": "перевод фразы",
 }
 # stability (in days) at which the NEXT skill opens
-SKILL_GRADUATE_AT = {"recognition": 2.0, "production": 10.0, "context": 21.0,
+SKILL_GRADUATE_AT = {"recognition": 2.0, "production": 5.0, "context": 12.0,
                      "immersion": 30.0}
 SKILL_NEXT = {"recognition": "production", "production": "context",
               "context": "immersion", "immersion": "sentence"}
-SEED_FACTOR = 0.3  # seed stability of a new skill = prev_stability * SEED_FACTOR
+SEED_FACTOR = 0.5  # seed stability of a new skill = prev_stability * SEED_FACTOR
 
 # /mode ceiling (one of DIRECTIONS) → the max skill rank we grow up to.
 CEILING_RANK = {"recognition": 0, "production": 1, "immersion": SKILL_RANK["immersion"]}

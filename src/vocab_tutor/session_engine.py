@@ -73,9 +73,9 @@ class SessionEngine:
 
     def _review_items(self, user_id: int, language: str, settings) -> tuple[list[list], dict]:
         limit = settings.daily_session_limit
-        due = self.store.due_reviews(user_id, language, limit)
-        new_words = self.store.new_words(user_id, language, limit)
         ladder = settings.skills_for(language)
+        due = self.store.due_reviews(user_id, language, limit, skills=ladder)
+        new_words = self.store.new_words(user_id, language, limit)
         ladder_items = [(w, skill) for skill in ladder for w in new_words]
         items = [[w.id, skill] for w, skill in (due + ladder_items)]
         return items, {"due": len(due), "new": len(new_words), "techniques": len(ladder)}
@@ -155,6 +155,13 @@ class SessionEngine:
         if state is None:
             return {"phase": "empty", "reason": "no_session", "summary": None,
                     "card": None, "result": None}
+        # If stopped mid-introduction (word shown, consolidation not typed yet),
+        # mark it introduced and defer so it isn't shown again today.
+        if (state.get("phase") == "consolidation"
+                and state.get("consolidation_kind") == "intro"
+                and state.get("current")):
+            self.store.mark_introduced(state["current"])
+            self.store.defer_word(state["current"], days=1.0)
         return {"phase": "stopped", "card": None, "result": None,
                 "summary": {"done": len(set(state["completed"])),
                             "planned": state["planned"], "practice": state["practice"]}}
@@ -165,13 +172,17 @@ class SessionEngine:
         state.update(exercise=None, monolingual=False, consolidation_kind=None,
                      consolidation_target=None, reveal_reason=None,
                      reveal_example=None, acq_sentence=None)
+        settings = self.store.get_settings(state["user_id"])
+        active = set(settings.skills_for(state["language"]))
+        while state["queue"] and state["queue"][0][1] not in active:
+            state["queue"].pop(0)
+            state["planned"] = max(0, state["planned"] - 1)
         if not state["queue"]:
             state.update(current=None, skill="recognition", phase="finished")
             return
         wid, skill = state["queue"].pop(0)
         state["current"], state["skill"] = wid, skill
         word = self.store.get_word(wid)
-        settings = self.store.get_settings(state["user_id"])
         if (not state["practice"] and not state["ladder"]
                 and word.reps == 0 and not self.store.was_introduced(wid)):
             await self._to_acquaintance(state, word, settings)

@@ -356,10 +356,14 @@ class Store:
         return [_row_to_word(r) for r in rows]
 
     def due_reviews(
-        self, user_id: int, language: Optional[str] = None, limit: int = 25
+        self, user_id: int, language: Optional[str] = None, limit: int = 25,
+        skills: Optional[tuple[str, ...]] = None,
     ) -> list[tuple[Word, str]]:
         """Overdue reviews of existing words (reps>0 or seeded skills), one skill per
         word (the highest-priority one). New words are NOT included here.
+
+        If `skills` is provided, only cards for those directions are returned — so
+        technique changes take effect immediately in the next session.
         """
         now = _iso(_now())
         conds = ["w.user_id = ?", "fc.due_at <= ?",
@@ -368,6 +372,10 @@ class Store:
         if language:
             conds.append("w.language = ?")
             params.append(language)
+        if skills:
+            placeholders = ",".join("?" * len(skills))
+            conds.append(f"fc.direction IN ({placeholders})")
+            params.extend(skills)
         rows = self.conn.execute(
             f"""
             SELECT w.*, fc.direction AS _skill

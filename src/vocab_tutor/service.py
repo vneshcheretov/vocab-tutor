@@ -82,9 +82,10 @@ def plan_summary(store: Store, user_id: int, language: str | None = None) -> Pla
     """Summary of the daily plan (without starting a session) — for API/statistics."""
     s = store.get_settings(user_id)
     lang = language or s.default_language
+    ladder = s.skills_for(lang)
     return PlanSummary(
         language=lang,
-        due_reviews=len(store.due_reviews(user_id, lang, s.daily_session_limit)),
+        due_reviews=len(store.due_reviews(user_id, lang, s.daily_session_limit, skills=ladder)),
         new_words=len(store.new_words(user_id, lang, s.daily_session_limit)),
         done_today=store.review_done_today(user_id),
     )
